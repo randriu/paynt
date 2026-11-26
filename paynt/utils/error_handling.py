@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     import paynt.model.model
     import paynt.parameter_space.parameter_space
     import paynt.specification.property
+    import paynt.task
 
 
 class StateWithoutChoice(RuntimeError):
@@ -246,11 +247,17 @@ def require_single_conditional(specification: paynt.specification.property.Speci
     return conditionals[0]
 
 
-def require_plain_sketch_for_conditional(specification: paynt.specification.property.Specification, feature_kind: str) -> None:
-    """Raise NotImplementedError if the specification has a conditional property and the sketch is not a plain one (feature_kind "generic"), the only kind on
-    which AR, one-by-one and SMPMC check them."""
-    if feature_kind != "generic":
-        require_no_conditional(specification, f"synthesis over a {feature_kind!r} sketch", "they are supported for plain sketches only")
+def require_sketch_kind_for_conditional(specification: paynt.specification.property.Specification, feature_kind: str) -> None:
+    """Raise NotImplementedError if the specification has a conditional property and the sketch is neither a plain one (feature_kind "generic") nor a POMDP, the
+    only kinds on which they are checked."""
+    if feature_kind not in ("generic", "pomdp"):
+        require_no_conditional(specification, f"synthesis over a {feature_kind!r} sketch", "they are supported for plain sketches and POMDPs only")
+
+
+def require_shared_conditional_parameters(task: paynt.task.SynthesisTask, what: str) -> None:
+    """Raise NotImplementedError under --conditional-parameters per-phase, which `what` (a noun phrase) does not support."""
+    if task.conditional_parameters != "shared":
+        raise NotImplementedError(f"{what} does not support --conditional-parameters {task.conditional_parameters}")
 
 
 def require_no_maximizing_reward(specification: paynt.specification.property.Specification) -> None:

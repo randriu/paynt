@@ -85,17 +85,11 @@ class PomdpColoredMdpFactory:
         for state in range(self.pomdp.nr_states):
             self.observation_states[state_obs[state]] += 1
 
-        # initialize POMDP manager
-        if self.pomdp.is_exact:
-            if not self.posterior_aware:
-                self.pomdp_manager = payntbind.synthesis.ExactPomdpManager(self.pomdp)
-            else:
-                self.pomdp_manager = payntbind.synthesis.ExactPomdpManagerAposteriori(self.pomdp)
+        # initialize POMDP manager (the value type, floating point or exact, is taken from the POMDP)
+        if not self.posterior_aware:
+            self.pomdp_manager = payntbind.synthesis.PomdpManager(self.pomdp)
         else:
-            if not self.posterior_aware:
-                self.pomdp_manager = payntbind.synthesis.PomdpManager(self.pomdp)
-            else:
-                self.pomdp_manager = payntbind.synthesis.PomdpManagerAposteriori(self.pomdp)
+            self.pomdp_manager = payntbind.synthesis.PomdpManagerAposteriori(self.pomdp)
 
         # number of memory states allocated to each observation
         self.observation_memory_size: list[int] | None = None

@@ -50,6 +50,12 @@ def state_variable(colored_mdp, design, state):
     return int(re.search(r"\bs=(\d+)", valuation).group(1))
 
 
+def root_mdp_exact(sketch_name, props_path):
+    factory, task = load_sketch(PROJECT, sketch_name, props_path, use_exact=True)
+    colored_mdp = factory.build()
+    return colored_mdp, colored_mdp.build(colored_mdp.parameter_space)[0], task.specification.all_properties()[0]
+
+
 def root_mdp(sketch_name, props_path):
     factory, task = load_sketch(PROJECT, sketch_name, props_path)
     colored_mdp = factory.build()
@@ -164,6 +170,85 @@ class TestModelChecking:
     def test_exact_synthesis_gives_the_exact_optimum(self):
         assert run("ar", use_exact=True).value == stormpy.Rational("1/2")
 
+    def test_exact_synthesis_gives_the_exact_value_of_an_mdp(self, tmp_path):
+        """In exact.templ, the least value over the MDP is 37/58 (Storm's default environment in exact arithmetic gives it)."""
+        _colored_mdp, mdp, prop = root_mdp_exact("exact.templ", props_file(tmp_path, f"Pmin=? [{CONDITIONAL}]"))
+        assert mdp.model_check_property(prop).value == stormpy.Rational("37/58")
+
+    def test_storm_runs_without_the_iteration_cap(self, tmp_path):
+        """Stopped after one iteration, Storm's restart method under-approximates the greatest value over the MDP of exact.templ, whose designs have 25/37 and
+        1."""
+        factory, task = load_sketch(PROJECT, "exact.templ", props_file(tmp_path, f"P<0.6 [{CONDITIONAL}]"), conditional_algorithm="restart")
+        paynt.specification.property.Property.environment.solver().min_max().maximal_number_of_iterations = 1
+        assert not paynt.api.get_synthesizer(factory, task, "ar").run().success
+
+
+class TestObjectiveDecidedAgainstTheOptimum:
+    """In two-holes.templ, the best scheduler of the MDP has 1 and the designs 0, 1/4, 1/3 and 1/2."""
+
+    @pytest.mark.parametrize("value, improves", [(0.5, True), (1, False)])
+    def test_whether_some_scheduler_improves_on_a_value(self, value, improves, tmp_path):
+        _colored_mdp, mdp, prop = root_mdp("two-holes.templ", props_file(tmp_path, f"Pmax=? [{CONDITIONAL}]"))
+        result = paynt.utils.conditional.decide_improvement(mdp, prop, value)
+        assert (result.value, result.sat) == (None, improves)
+
+    def test_an_exact_value_is_not_rounded(self, tmp_path):
+        """With y=1, the best scheduler has 1/3, which a float rounds down."""
+        colored_mdp, _mdp, prop = root_mdp_exact("two-holes.templ", props_file(tmp_path, f"Pmax=? [{CONDITIONAL}]"))
+        mdp = colored_mdp.build(colored_mdp.parameter_space.assume_parameter_options_copy(1, [1]))[0]
+        assert mdp.model_check_property(prop).value == stormpy.Rational("1/3")
+        assert not paynt.utils.conditional.decide_improvement(mdp, prop, stormpy.Rational("1/3")).sat
+
+    def test_a_scheduler_that_improves_on_a_value_comes_with_it(self, tmp_path):
+        _colored_mdp, mdp, prop = root_mdp("two-holes.templ", props_file(tmp_path, f"Pmin=? [{CONDITIONAL}]"))
+        assert mdp.model_check_property(prop).value == pytest.approx(0)
+        result = paynt.utils.conditional.decide_improvement(mdp, prop, 0.5)
+        assert result.sat and result.result.has_scheduler()
+
+    @pytest.mark.parametrize("use_exact", [False, True])
+    def test_ar_improves_on_the_optimum_without_the_best_case(self, use_exact, monkeypatch):
+        decide = paynt.utils.conditional.decide_improvement
+        decisions = []
+
+        def recorded(mdp, prop, value):
+            result = decide(mdp, prop, value)
+            decisions.append((float(value), result.sat))
+            return result
+
+        monkeypatch.setattr(paynt.utils.conditional, "decide_improvement", recorded)
+        result = run("ar", "two-holes.templ", use_exact=use_exact)
+        assert (str(result.assignment), float(result.value)) == ("x=1, y=0", pytest.approx(0.5))
+        # the half y=0, after the half y=1 found 1/3
+        assert decisions == [(pytest.approx(1 / 3), True)]
+
+
+class TestPomdp:
+    """In pomdp.templ, a policy of the POMDP has 1/2 and the MDP's best scheduler 1."""
+
+    @pytest.mark.parametrize("method", METHODS)
+    def test_a_policy_sees_only_the_observations(self, method):
+        assert run(method, "pomdp.templ").value == pytest.approx(0.5)
+
+    def test_exact_synthesis(self):
+        assert run("ar", "pomdp.templ", use_exact=True).value == stormpy.Rational("1/2")
+
+    def test_by_fsc_synthesis(self):
+        factory, task = load_sketch(PROJECT, "pomdp.templ")
+        synthesizer = paynt.api.get_synthesizer(factory, task, "ar", fsc_synthesis=True)
+        synthesizer.synthesize(synthesizer.colored_mdp.parameter_space, print_stats=False)
+        assert synthesizer.best_assignment_value == pytest.approx(0.5)
+
+    def test_by_saynt_refused(self):
+        factory, task = load_sketch(PROJECT, "pomdp.templ")
+        with pytest.raises(NotImplementedError, match="SAYNT"):
+            paynt.api.get_synthesizer(factory, task, "ar", fsc_synthesis=True, storm_control=object())
+
+    def test_by_fsc_synthesis_with_per_phase_parameters_refused(self):
+        factory, task = load_sketch(PROJECT, "pomdp.templ")
+        task.conditional_parameters = "per-phase"
+        with pytest.raises(NotImplementedError, match="per-phase"):
+            paynt.api.get_synthesizer(factory, task, "ar", fsc_synthesis=True)
+
 
 class TestSchedulerSelection:
     """Storm's best scheduler of sketch.templ takes x=0 in s=0 and x=1 in s=1, after the condition."""
@@ -200,7 +285,7 @@ class TestRefused:
 
     def test_over_an_mdp_family(self, tmp_path):
         factory, task = load_sketch("tests/mdp-family-correlated", props_name=props_file(tmp_path, 'Pmax=? [F "goal" || F "goal"]'))
-        with pytest.raises(NotImplementedError, match="plain sketches only"):
+        with pytest.raises(NotImplementedError, match="plain sketches and POMDPs only"):
             paynt.api.get_synthesizer(factory, task, "onebyone")
 
     @pytest.mark.parametrize("text", [f'R{{"steps"}}max=? [{CONDITIONAL}]', 'P>=0.5 [F<=3 "goal" || F "condition"]'])

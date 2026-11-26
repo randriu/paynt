@@ -11,6 +11,7 @@ from __future__ import annotations
 import gc
 
 import pytest
+import stormpy
 
 import paynt.synthesizer.smpmc
 import paynt.synthesizer.smpmc._utils
@@ -148,6 +149,12 @@ class TestRobustOptimality:
         monkeypatch.setattr(paynt.synthesizer.smpmc.checker.ColoredMdpTheory, "worst_case_bound", lambda self, policy: None)
         _synthesizer, _task, result = _run("tests/mdp-family-correlated", "min.props")
         assert result.value == pytest.approx(0.36)
+
+
+def test_an_exact_threshold_is_not_rounded():
+    _factory, task = load_sketch("tests/mdp-family-correlated", use_exact=True)
+    specification = paynt.synthesizer.smpmc._utils._threshold_specification(task.specification.optimality, stormpy.Rational("1/3"))
+    assert specification.constraints[0].threshold == stormpy.Rational("1/3")
 
 
 class TestVerifyRobust:

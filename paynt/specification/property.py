@@ -132,13 +132,25 @@ class Property:
             se.min_max().method = stormpy.environments.MinMaxMethod.OPTIMISTIC_VALUE_ITERATION
 
         cls.environment.modelchecker().conditional().algorithm = CONDITIONAL_ALGORITHMS[cls.conditional_algorithm]
+        if use_exact:
+            # Storm computes a conditional value exactly only with precision 0, its default in exact arithmetic (set_model_checking_precision overrides it)
+            cls.environment.modelchecker().conditional().precision = stormpy.Rational(0)
 
     @classmethod
-    def model_check(cls, model: Any, formula: Any, only_initial_states: bool = False) -> Any:
-        # a POMDP is checked as its underlying MDP (stormpy refuses partially observable models unless asked to)
-        return stormpy.model_checking(
-            model, formula, only_initial_states=only_initial_states, extract_scheduler=True, force_fully_observable=True, environment=cls.environment
-        )
+    def model_check(cls, model: Any, formula: Any, only_initial_states: bool = False, capped: bool = True) -> Any:
+        """:param capped: whether min-max solvers stop after max_minmax_iterations (unless --sound), which leaves a wrong value if they do"""
+        assert cls.environment is not None, "Property.initialize must be called before model checking"
+        min_max = cls.environment.solver().min_max()
+        cap = min_max.maximal_number_of_iterations
+        if not capped:
+            min_max.maximal_number_of_iterations = 2**64 - 1
+        try:
+            # a POMDP is checked as its underlying MDP (stormpy refuses partially observable models unless asked to)
+            return stormpy.model_checking(
+                model, formula, only_initial_states=only_initial_states, extract_scheduler=True, force_fully_observable=True, environment=cls.environment
+            )
+        finally:
+            min_max.maximal_number_of_iterations = cap
 
     @classmethod
     def compute_expected_visits(cls, model: Any) -> list[float]:

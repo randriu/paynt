@@ -49,8 +49,9 @@ def model_check(
     The value is undefined if the condition is not reached: in the best case, if no scheduler reaches it; in the worst case, if one avoids it, as it then
     violates prop. The result of a Markov chain (a design) has the value of every state, +infinity where the condition is unreachable, as Storm gives it; that
     of an MDP, the value of the initial state only, as Storm computes no more. A constraint is checked on an MDP with its bound, so that Storm decides the
-    threshold without computing the value, which is much faster; a bound outside (0, 1), which Storm's threshold decision may never finish deciding, is compared
-    with the value.
+    threshold without computing the value, which is much faster (an objective is decided so by decide_improvement); a bound outside (0, 1), which Storm's
+    threshold decision may never finish deciding, is compared with the value. Storm's procedures for an MDP run without the cap on min-max solver iterations:
+    stopped by it, the restart method under-approximates a maximum (by far, on a benchmark).
     """
     target, condition = target_and_condition(mdp.model, prop)
     if alt:
@@ -67,11 +68,34 @@ def model_check(
         formula = prop.formula_alt if alt else prop.formula
     else:
         formula = prop.formula_with_bound_alt if alt else prop.formula_with_bound
-    result = paynt.specification.property.Property.model_check(mdp.model, formula, only_initial_states=True)
+    result = paynt.specification.property.Property.model_check(mdp.model, formula, only_initial_states=True, capped=False)
     if result.is_quantitative():
-        # Storm computes the value with the bound as well when it is easy to find
         return paynt.specification.property_result.PropertyResult(prop, result, result.get_value(mdp.initial_state))
     # by state: the truth values of a result for some states are stored one per such state, so the vector of a result for the initial state alone has one
+    return paynt.specification.property_result.PropertyResult(prop, result, None, sat=result[mdp.initial_state])
+
+
+def decide_improvement(
+    mdp: paynt.model.model.Mdp, prop: paynt.specification.property.OptimalityProperty, value: Any
+) -> paynt.specification.property_result.PropertyResult:
+    """Whether some scheduler of mdp improves on value (beyond the model checking precision, see OptimalityProperty.improves_optimum), decided by Storm without
+    computing the best case, which is much faster.
+
+    The result has no value: sat says whether some scheduler improves on value, and then the result has the scheduler of one that does.
+    """
+    precision = 0 if prop.use_exact else paynt.specification.property.Property.model_checking_precision
+    bound = value - precision if prop.minimizing else value + precision
+    _target, condition = target_and_condition(mdp.model, prop)
+    # a conditional probability lies in [0, 1], and Storm's threshold decision may never finish for a bound outside it (see model_check)
+    out_of_reach = bound <= 0 if prop.minimizing else bound >= 1
+    if out_of_reach or not payntbind.synthesis.some_scheduler_reaches(mdp.model, condition):
+        return paynt.specification.property_result.PropertyResult(prop, None, None, sat=False)
+    formula = prop.formula.clone()
+    comparison = stormpy.logic.ComparisonType.LESS if prop.minimizing else stormpy.logic.ComparisonType.GREATER
+    # not stormpy.Rational(bound) for an exact bound, which rounds it to a float
+    threshold = bound if isinstance(bound, stormpy.Rational) else stormpy.Rational(bound)
+    formula.set_bound(comparison, stormpy.expressions.ExpressionManager().rational(threshold))
+    result = paynt.specification.property.Property.model_check(mdp.model, formula, only_initial_states=True, capped=False)
     return paynt.specification.property_result.PropertyResult(prop, result, None, sat=result[mdp.initial_state])
 
 

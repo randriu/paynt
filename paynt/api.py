@@ -43,7 +43,7 @@ def get_synthesizer(
     import paynt.utils.error_handling
 
     feature_kind = colored_mdp_factory.feature_kind
-    paynt.utils.error_handling.require_plain_sketch_for_conditional(task.specification, feature_kind)
+    paynt.utils.error_handling.require_sketch_kind_for_conditional(task.specification, feature_kind)
 
     if feature_kind == "pomdp_family":
         # a family-of-POMDPs sketch isn't run through a Synthesizer at all (see e.g.
@@ -65,7 +65,10 @@ def get_synthesizer(
     if feature_kind == "pomdp" and fsc_synthesis:
         import paynt.pomdp
 
+        # its FSCs are those of the POMDP, not of the product with the phases
+        paynt.utils.error_handling.require_shared_conditional_parameters(task, "--fsc-synthesis")
         if storm_control is not None:
+            paynt.utils.error_handling.require_no_conditional(task.specification, "SAYNT (--storm-pomdp)", "use --fsc-synthesis without --storm-pomdp")
             return paynt.pomdp.saynt.SayntSynthesizer(colored_mdp_factory, task, method, storm_control)
         return paynt.pomdp.PomdpSynthesizer(colored_mdp_factory, task, method)
 
