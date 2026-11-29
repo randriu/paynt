@@ -8,9 +8,7 @@ goal.
 
 from __future__ import annotations
 
-import itertools
 import math
-import random
 import re
 
 import pytest
@@ -24,7 +22,6 @@ import paynt.utils.conditional
 
 from tests.helpers.models import get_sketch_paths, load_sketch
 from tests.helpers.reference import Reference
-from tests.soundness.test_random_sketches import random_sketch
 
 PROJECT = "tests/conditional"
 METHODS = ["onebyone", "ar", "smpmc"]
@@ -301,44 +298,3 @@ class TestRefused:
     def test_per_phase_parameters_without_a_conditional_property(self, tmp_path):
         with pytest.raises(ValueError, match="exactly one conditional property"):
             run("ar", props_path=props_file(tmp_path, 'Pmax=? [F "goal"]'), conditional_parameters="per-phase")
-
-
-@pytest.mark.parametrize("seed", range(10))
-def test_every_state_of_a_design_has_the_value_of_the_design_started_there(seed, tmp_path):
-    """Checked against Storm's procedure for MDPs, on the design as an MDP with its initial state moved there."""
-    text = random_sketch(random.Random(seed))
-    sketch_path = tmp_path / "sketch.templ"
-    sketch_path.write_text(text)
-    factory, task = paynt.parser.sketch.Sketch.load_sketch(str(sketch_path), props_file(tmp_path, f"Pmax=? [{CONDITIONAL}]"))
-    colored_mdp = factory.build()
-    prop = task.specification.all_properties()[0]
-    space = colored_mdp.parameter_space
-    for combination in itertools.product(*[space.parameter_options(parameter) for parameter in range(space.num_parameters)]):
-        assignment = space.assume_options_copy([[option] for option in combination])
-        try:
-            design = colored_mdp.build_assignment(assignment)
-        except paynt.utils.error_handling.DeadlockedDesigns:
-            continue
-        result = design.model_check_property(prop).result
-        if result is None:
-            # no state of the design reaches the condition from the initial state on
-            continue
-        constants = {space.parameter_name(parameter): space.parameter_to_option_labels[parameter][option] for parameter, option in enumerate(combination)}
-        for state in range(design.model.nr_states):
-            start = state_variable(colored_mdp, design, state)
-            assert result.get_value(state) == pytest.approx(started_at(text, constants, start, tmp_path), abs=1e-4), f"{assignment}, s={start}"
-
-
-def started_at(text, constants, start, tmp_path):
-    """The conditional probability of the design with the given hole values started in s=start, by Storm's procedure for MDPs; infinity if undefined."""
-    for name, value in constants.items():
-        text = re.sub(rf"^hole int {name} in .*$", f"const int {name} = {value};", text, flags=re.M)
-    text = re.sub(r"^dtmc$", "mdp", text, flags=re.M).replace("init 0;", f"init {start};")
-    path = tmp_path / "started.prism"
-    path.write_text(text)
-    program = stormpy.parse_prism_program(str(path))
-    reach, conditional = stormpy.parse_properties(f'Pmax=? [F "condition"]; Pmax=? [{CONDITIONAL}]', program)
-    model = stormpy.build_model(program, [reach, conditional])
-    if stormpy.model_checking(model, reach, only_initial_states=True).get_value(model.initial_states[0]) == 0:
-        return math.inf
-    return stormpy.model_checking(model, conditional, only_initial_states=True).get_value(model.initial_states[0])

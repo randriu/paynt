@@ -21,7 +21,6 @@ from fractions import Fraction
 
 import stormpy
 
-DTMC = re.compile(r"^\s*dtmc\s*$")
 HOLE = re.compile(r"^\s*hole\s+(\w+)\s+(\w+)\s+in\s+\{(.*?)\}\s*;")
 # a variable declaration with its initial value
 INITIAL_VALUE = re.compile(r"^(\s*(?:global\s+)?\w+\s*:\s*(?:\[[^\]]*\]|bool|int))\s+init\s+[^;]+;")
@@ -102,25 +101,15 @@ def _formula(prop):
     return formula, Property(text, reward, maximizing, conditional)
 
 
-def _value(model, formula, program, mdp):
-    """:param mdp: the model as an MDP, for a conditional property: Storm's procedure for Markov chains crashes on some"""
+def _value(model, formula, program):
     if isinstance(formula.subformula, stormpy.logic.ConditionalFormula):
         # Storm refuses to compute a conditional probability whose condition is never reached
         condition = stormpy.parse_properties(f"P=? [{formula.subformula.conditional_subformula}]", program)[0].get_raw_formula()
         if stormpy.model_checking(model, condition, only_initial_states=True).get_value(model.initial_states[0]) == 0:
             return None
-        model, formula = mdp, formula.clone()
-        if not formula.has_optimality_type:
-            # one choice per state: the least and the most are the same
-            formula.set_optimality_type(stormpy.logic.OptimizationDirection.MAXIMIZE)
     result = stormpy.model_checking(model, formula, only_initial_states=True)
     value = result.get_value(model.initial_states[0])
     return value if value == math.inf else Fraction(str(value))
-
-
-def _as_mdp(lines):
-    """The lines of a DTMC program as those of an MDP."""
-    return [DTMC.sub("mdp", line) for line in lines]
 
 
 def _valuations(model, states):
@@ -174,12 +163,7 @@ class Reference:
                     stormpy.parse_prism_program(_write(_from_everywhere(design_lines), path), prism_compatibility=True, simplify=False), options=builder_options
                 )
                 live = _valuations(everywhere, [state for state in range(everywhere.nr_states) if state not in everywhere.labeling.get_states("deadlock")])
-                mdp = None
-                if any(prop.conditional for prop in self.properties):
-                    mdp = stormpy.build_model[stormpy.Rational](
-                        stormpy.parse_prism_program(_write(_as_mdp(design_lines), path), prism_compatibility=True, simplify=False), options=builder_options
-                    )
-                values = tuple(_value(model, formula, program, mdp) for formula in formulas)
+                values = tuple(_value(model, formula, program) for formula in formulas)
                 options = tuple((name, option) for (_, _, name, _), option in zip(holes, combination, strict=True))
                 self.designs.append(Design(options, values, deadlocks, live))
         live = frozenset().union(*(design.live for design in self.designs))

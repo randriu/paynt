@@ -53,7 +53,7 @@ def model_check(
     threshold decision may never finish deciding, is compared with the value. Storm's procedures for an MDP run without the cap on min-max solver iterations:
     stopped by it, the restart method under-approximates a maximum (by far, on a benchmark).
     """
-    target, condition = target_and_condition(mdp.model, prop)
+    _target, condition = target_and_condition(mdp.model, prop)
     if alt:
         undefined = payntbind.synthesis.some_scheduler_avoids(mdp.model, condition)
     else:
@@ -62,7 +62,7 @@ def model_check(
         return paynt.specification.property_result.PropertyResult(prop, None, None, sat=False)
 
     if stormpy.models.SparseDtmc.is_instantiation(mdp.model):
-        result = payntbind.synthesis.conditional_probabilities(paynt.specification.property.Property.environment, mdp.model, target, condition)
+        result = paynt.specification.property.Property.model_check(mdp.model, prop.formula)
         return paynt.specification.property_result.PropertyResult(prop, result, result.get_value(mdp.initial_state))
     if isinstance(prop, paynt.specification.property.OptimalityProperty) or mdp.is_deterministic or not 0 < prop.threshold < 1:
         formula = prop.formula_alt if alt else prop.formula
@@ -109,18 +109,6 @@ def scheduler_choices(mdp: paynt.model.model.SubMdp, prop: paynt.specification.p
 def scheduler_choice_mask(underlying_mdp: Any, mdp: paynt.model.model.SubMdp, prop: paynt.specification.property.Property, scheduler: Any) -> Any:
     """scheduler_choices as a bit vector over the choices of the underlying MDP."""
     return stormpy.datastructures.BitVector(underlying_mdp.nr_choices, list(scheduler_choices(mdp, prop, scheduler)))
-
-
-def attains_best_case(prop: paynt.specification.property.Property, best_case: Any, value: Any) -> bool:
-    """Whether the value of a design is the best case it comes from, up to the model checking precision.
-
-    Storm's scheduler for a conditional property may not attain its value (see payntbind's Conditional.h), and then neither does the design of a consistent one.
-    """
-    if value is None:
-        return False
-    if prop.use_exact:
-        return bool(value == best_case)
-    return abs(value - best_case) <= paynt.specification.property.Property.model_checking_precision
 
 
 def backward_scores(

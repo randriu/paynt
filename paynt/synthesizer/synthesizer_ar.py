@@ -293,9 +293,6 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             # it never surely reaches the target, the other designs may: the best case is infinite, or Storm's scheduler for a finite one is not the best (for
             # a minimized reward it can pick a choice that leaves the target unreachable)
             pass
-        elif several_designs and opt.is_conditional and not paynt.utils.conditional.attains_best_case(opt, result.primary.value, value):
-            # Storm's scheduler for a conditional property is not the best one, so other designs may do better
-            pass
         elif not opt.improves_optimum(value) or not several_designs or mdp.is_deterministic:
             # it does not improve the optimum, so no design does; or the designs all behave like it
             result.can_improve = False
@@ -335,8 +332,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             assert res.constraints_result is not None
             value = res.optimality_result.value
             if not (res.constraints_result.sat and opt.result_valid(value) and opt.meets_op(value, bound)):
-                # it violates a constraint, or Storm's scheduler for a conditional property does not attain what it decided (see attains_best_case): other
-                # designs may do better
+                # it violates a constraint, which other designs may satisfy; or it does not beat the bound after all, within the model checking precision
                 return result
             result.improving_assignment, result.improving_value = assignment, value
             bound = value

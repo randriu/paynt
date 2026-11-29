@@ -1,5 +1,5 @@
-// Both designs have value 1: every path that reaches the condition (s=4) then reaches the goal. Storm 2.0 crashes on the Markov chain of x=0 (its states are
-// numbered so that the goal comes before the condition), see paynt.utils.conditional.model_check.
+// Both designs have value 1: every path that reaches the condition (s=4) then reaches the goal. Storm 2.0 crashed on the Markov chain of x=0 (its states are
+// numbered so that the goal comes before the condition), until its Baier transformation was fixed to build a square matrix.
 dtmc
 
 hole int x in {0,1};

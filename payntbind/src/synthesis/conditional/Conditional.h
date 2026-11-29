@@ -1,8 +1,5 @@
 #pragma once
 
-#include <storm/environment/Environment.h>
-#include <storm/modelchecker/results/CheckResult.h>
-#include <storm/models/sparse/Dtmc.h>
 #include <storm/models/sparse/Mdp.h>
 #include <storm/models/sparse/Model.h>
 #include <storm/storage/BitVector.h>
@@ -37,8 +34,7 @@ namespace synthesis {
      * along the phases, with the length of a shortest path to each choice.
      *
      * A choice does not matter where its path has entered both sets, or cannot reach what its phase still needs under any scheduler (condition in phases 0
-     * and 2, target in phase 1). Neither does one the scheduler leaves undefined. In phase 0, a state that reaches condition (target) almost surely takes
-     * the choice of the next phase, where Storm's scheduler has the one that attains the value.
+     * and 2, target in phase 1). Neither does one the scheduler leaves undefined.
      *
      * @param choice_map maps the choices of the MDP to those of the MDP it was built from
      * @return {mapped choice: the length of a shortest path to it}
@@ -47,18 +43,6 @@ namespace synthesis {
     std::map<uint64_t, uint64_t> conditionalSchedulerChoices(
         storm::models::sparse::Mdp<ValueType> const& mdp, storm::storage::Scheduler<ValueType> const& scheduler,
         storm::storage::BitVector const& target, storm::storage::BitVector const& condition, std::vector<uint64_t> const& choice_map
-    );
-
-    /**
-     * P[F target || F condition] of a Markov chain in every state, as Storm's model checker returns it: +infinity where condition is unreachable.
-     *
-     * Computed from reachability probabilities alone: Storm's procedure for conditional properties of Markov chains (Storm 2.0) crashes on some, and the one
-     * for MDPs gives the value of the initial state only.
-     */
-    template<typename ValueType>
-    std::shared_ptr<storm::modelchecker::CheckResult> conditionalProbabilities(
-        storm::Environment const& env, storm::models::sparse::Dtmc<ValueType> const& dtmc, storm::storage::BitVector const& target,
-        storm::storage::BitVector const& condition
     );
 
     /**

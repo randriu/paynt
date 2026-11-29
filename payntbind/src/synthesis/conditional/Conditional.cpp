@@ -2,23 +2,18 @@
 
 #include <storm/adapters/RationalNumberAdapter.h>
 #include <storm/exceptions/NotSupportedException.h>
-#include <storm/modelchecker/prctl/helper/SparseDtmcPrctlHelper.h>
-#include <storm/modelchecker/results/ExplicitQuantitativeCheckResult.h>
 #include <storm/models/sparse/ChoiceLabeling.h>
 #include <storm/models/sparse/StandardRewardModel.h>
 #include <storm/models/sparse/StateLabeling.h>
 #include <storm/storage/SparseMatrix.h>
 #include <storm/storage/memorystructure/MemoryStructure.h>
 #include <storm/storage/sparse/ModelComponents.h>
-#include <storm/solver/SolveGoal.h>
-#include <storm/utility/ExtendedNumber.h>
 #include <storm/utility/graph.h>
 #include <storm/utility/macros.h>
 
 #include <algorithm>
 #include <deque>
 #include <limits>
-#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -101,19 +96,6 @@ namespace synthesis {
 
         auto const& memory = scheduler.getMemoryStructure();
         uint64_t num_memory_states = scheduler.getNumberOfMemoryStates();
-        // Storm (2.0) gives a state that reaches condition (target) almost surely, but is not in it, a choice that merely reaches it: its value is that of the
-        // choice it takes once condition (target) is reached, which is the one to follow (a choice is then the same in both phases)
-        std::optional<uint64_t> memory_after_condition;
-        std::optional<uint64_t> memory_after_target;
-        if (memory) {
-            auto const& memory_labeling = memory->getStateLabeling();
-            if (memory_labeling.containsLabel("condition_reached") && memory_labeling.containsLabel("target_reached")) {
-                memory_after_condition = *memory_labeling.getStates("condition_reached").begin();
-                memory_after_target = *memory_labeling.getStates("target_reached").begin();
-            }
-        }
-        storm::storage::BitVector reaching_condition_surely = storm::utility::graph::performProb1A(matrix, row_groups, backward, all, condition);
-        storm::storage::BitVector reaching_target_surely = storm::utility::graph::performProb1A(matrix, row_groups, backward, all, target);
         // a (state, memory state, phase) triple is visited once: a memoryless scheduler can reach a state in several phases
         auto index = [&](uint64_t state, uint64_t memory_state, uint64_t phase) { return (state * num_memory_states + memory_state) * (DECIDED + 1) + phase; };
         storm::storage::BitVector visited(mdp.getNumberOfStates() * num_memory_states * (DECIDED + 1), false);
@@ -145,13 +127,7 @@ namespace synthesis {
             if (!reaching_needed.get(visit.state)) {
                 continue;
             }
-            uint64_t choice_memory_state = visit.memory_state;
-            if (visit.phase == 0 && memory_after_condition && reaching_condition_surely.get(visit.state)) {
-                choice_memory_state = *memory_after_condition;
-            } else if (visit.phase == 0 && memory_after_target && reaching_target_surely.get(visit.state)) {
-                choice_memory_state = *memory_after_target;
-            }
-            auto const& scheduler_choice = scheduler.getChoice(visit.state, choice_memory_state);
+            auto const& scheduler_choice = scheduler.getChoice(visit.state, visit.memory_state);
             if (!scheduler_choice.isDefined()) {
                 continue;
             }
@@ -170,63 +146,6 @@ namespace synthesis {
             }
         }
         return choice_depth;
-    }
-
-    template<typename ValueType>
-    std::shared_ptr<storm::modelchecker::CheckResult> conditionalProbabilities(
-        storm::Environment const& env, storm::models::sparse::Dtmc<ValueType> const& dtmc, storm::storage::BitVector const& target,
-        storm::storage::BitVector const& condition
-    ) {
-        using Helper = storm::modelchecker::helper::SparseDtmcPrctlHelper<ValueType>;
-        auto const& matrix = dtmc.getTransitionMatrix();
-        storm::storage::SparseMatrix<ValueType> backward = dtmc.getBackwardTransitions();
-        uint64_t num_states = dtmc.getNumberOfStates();
-        storm::storage::BitVector all(num_states, true);
-        std::vector<ValueType> reaching_condition =
-            Helper::computeUntilProbabilities(env, storm::solver::SolveGoal<ValueType>(), matrix, backward, all, condition, false).values;
-        std::vector<ValueType> reaching_target =
-            Helper::computeUntilProbabilities(env, storm::solver::SolveGoal<ValueType>(), matrix, backward, all, target, false).values;
-
-        // P(F target & F condition): a path enters one of the two sets first and then has to reach the other one, so the chain stops there and moves to
-        // 'both' with the probability of reaching the other set, to 'neither' otherwise (a sum of probabilities, not a difference that could cancel out)
-        uint64_t const both = num_states;
-        uint64_t const neither = num_states + 1;
-        ValueType const one = storm::utility::one<ValueType>();
-        storm::storage::SparseMatrixBuilder<ValueType> builder(num_states + 2, num_states + 2, 0, true, false);
-        for (uint64_t state = 0; state < num_states; ++state) {
-            if (condition.get(state) || target.get(state)) {
-                // iterative solvers may overshoot
-                ValueType reaching_other = std::min(condition.get(state) ? reaching_target[state] : reaching_condition[state], one);
-                if (!storm::utility::isZero(reaching_other)) {
-                    builder.addNextValue(state, both, reaching_other);
-                }
-                if (!storm::utility::isOne(reaching_other)) {
-                    builder.addNextValue(state, neither, one - reaching_other);
-                }
-            } else {
-                for (auto const& entry : matrix.getRow(state)) {
-                    builder.addNextValue(state, entry.getColumn(), entry.getValue());
-                }
-            }
-        }
-        builder.addNextValue(both, both, one);
-        builder.addNextValue(neither, neither, one);
-        storm::storage::SparseMatrix<ValueType> stopped = builder.build();
-        storm::storage::BitVector both_state(num_states + 2, false);
-        both_state.set(both);
-        std::vector<ValueType> reaching_both = Helper::computeUntilProbabilities(
-            env, storm::solver::SolveGoal<ValueType>(), stopped, stopped.transpose(), storm::storage::BitVector(num_states + 2, true), both_state, false
-        ).values;
-
-        std::vector<storm::utility::ExtendedValueType<ValueType>> values(num_states);
-        for (uint64_t state = 0; state < num_states; ++state) {
-            if (storm::utility::isZero(reaching_condition[state])) {
-                values[state] = storm::utility::positiveInfinity<ValueType>();
-            } else {
-                values[state] = storm::utility::ExtendedValueType<ValueType>(reaching_both[state] / reaching_condition[state]);
-            }
-        }
-        return std::make_shared<storm::modelchecker::ExplicitQuantitativeCheckResult<ValueType>>(std::move(values));
     }
 
     template<typename ValueType>
@@ -356,13 +275,6 @@ namespace synthesis {
     template std::map<uint64_t, uint64_t> conditionalSchedulerChoices<storm::RationalNumber>(
         storm::models::sparse::Mdp<storm::RationalNumber> const&, storm::storage::Scheduler<storm::RationalNumber> const&, storm::storage::BitVector const&,
         storm::storage::BitVector const&, std::vector<uint64_t> const&
-    );
-    template std::shared_ptr<storm::modelchecker::CheckResult> conditionalProbabilities<double>(
-        storm::Environment const&, storm::models::sparse::Dtmc<double> const&, storm::storage::BitVector const&, storm::storage::BitVector const&
-    );
-    template std::shared_ptr<storm::modelchecker::CheckResult> conditionalProbabilities<storm::RationalNumber>(
-        storm::Environment const&, storm::models::sparse::Dtmc<storm::RationalNumber> const&, storm::storage::BitVector const&,
-        storm::storage::BitVector const&
     );
     template std::tuple<std::shared_ptr<storm::models::sparse::Mdp<double>>, std::vector<uint64_t>, std::vector<uint64_t>> unfoldConditionalPhases<double>(
         storm::models::sparse::Mdp<double> const&, storm::storage::BitVector const&, storm::storage::BitVector const&
