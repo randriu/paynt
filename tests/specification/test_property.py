@@ -161,3 +161,32 @@ class TestUntil:
 def test_a_property_is_step_bounded(text, bounded):
     prop = paynt.specification.property.Property(stormpy.parse_properties(text)[0])
     assert prop.is_step_bounded == bounded
+
+
+class TestDtmcPrecision:
+    def test_load_sketch_sets_it(self):
+        import paynt.parser.sketch
+        from tests.helpers.models import get_sketch_paths
+
+        try:
+            paynt.parser.sketch.Sketch.load_sketch(*get_sketch_paths("tests/smpmc-tiny"), dtmc_precision=1e-3)
+            assert paynt.specification.property.Property.dtmc_precision == 1e-3
+        finally:
+            paynt.specification.property.Property.dtmc_precision = 1e-6
+            paynt.specification.property.Property.initialize()
+
+    def test_it_reaches_the_solver_of_markov_chains(self):
+        from tests.helpers.models import load_sketch
+
+        factory, task = load_sketch("tests/generic-maze")
+        colored_mdp = factory.build()
+        design = colored_mdp.build_assignment(colored_mdp.parameter_space.pick_any())
+        values = {}
+        try:
+            for precision in (1e-6, 1e-3):
+                paynt.specification.property.Property.set_dtmc_precision(precision)
+                values[precision] = design.model_check_property(task.specification.optimality).value
+        finally:
+            paynt.specification.property.Property.set_dtmc_precision(1e-6)
+        assert values[1e-3] != values[1e-6]
+        assert values[1e-3] == pytest.approx(values[1e-6], rel=1e-3)

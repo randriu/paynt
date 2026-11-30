@@ -85,7 +85,8 @@ def setup_logger(log_path: str | None = None) -> list[logging.Handler]:
 )
 @click.option("--relative-error", type=click.FLOAT, default="0", show_default=True, panel="Synthesis", help="relative error for optimal synthesis")
 @click.option("--optimum-threshold", type=click.FLOAT, panel="Synthesis", help="known optimum bound")
-@click.option("--precision", type=click.FLOAT, default=1e-4, panel="Synthesis", help="model checking precision")
+@click.option("--precision", type=click.FLOAT, default=1e-4, panel="Synthesis", help="model checking precision for MDPs")
+@click.option("--dtmc-precision", type=click.FLOAT, default=1e-6, panel="Synthesis", help="model checking precision for Markov chains")
 @click.option("--exact", is_flag=True, default=False, panel="Synthesis", help="use exact synthesis (very limited at the moment)")
 @click.option(
     "--sound",
@@ -159,6 +160,7 @@ def paynt_run(
     relative_error: float,
     optimum_threshold: float | None,
     precision: float,
+    dtmc_precision: float,
     exact: bool,
     sound: bool,
     conditional_algorithm: str,
@@ -246,6 +248,7 @@ def paynt_run(
         task_kwargs=task_kwargs,
         sound=sound,
         conditional_algorithm=conditional_algorithm,
+        dtmc_precision=dtmc_precision,
     )
     synthesizer = paynt.api.get_synthesizer(colored_mdp_factory, task, method, fsc_synthesis, storm_control, dtnest)
     synthesizer.run(optimum_threshold)

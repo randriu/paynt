@@ -57,6 +57,7 @@ class Sketch:
         task_kwargs: dict[str, Any] | None = None,
         sound: bool = False,
         conditional_algorithm: str = "default",
+        dtmc_precision: float = 1e-6,
     ) -> tuple[Any, paynt.task.SynthesisTask]:
 
         # this function's real types are heavily branch-dependent (which of the PRISM/DRN/Cassandra parsers
@@ -72,6 +73,7 @@ class Sketch:
         obs_evaluator: Any = None
 
         paynt.specification.property.Property.model_checking_precision = precision
+        paynt.specification.property.Property.dtmc_precision = dtmc_precision
         paynt.specification.property.Property.sound = sound
         paynt.specification.property.Property.conditional_algorithm = conditional_algorithm
 

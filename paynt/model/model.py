@@ -4,8 +4,10 @@ from typing import Any
 
 import stormpy
 
+import paynt.specification.bounds
 import paynt.specification.property
 import paynt.specification.property_result
+import paynt.synthesizer.statistic
 import paynt.utils.conditional
 import paynt.utils.error_handling
 
@@ -51,7 +53,10 @@ class Mdp:
         formula = prop.formula if not alt else prop.formula_alt
         result = paynt.specification.property.Property.model_check(self.model, formula)
         value = result.get_value(self.initial_state)
-        return paynt.specification.property_result.PropertyResult(prop, result, value)
+        bounds = paynt.specification.property.Property.read_bounds(self.model, result, self.initial_state)
+        if self.model.is_nondeterministic_model:
+            paynt.synthesizer.statistic.Statistic.count_mdp_check(bounds.stopped_by_cap)
+        return paynt.specification.property_result.PropertyResult(prop, result, value, bounds=bounds)
 
     def check_specification(
         self, spec: paynt.specification.property.Specification, constraint_indices: Any = None, short_evaluation: bool = False
@@ -102,8 +107,9 @@ class Smg(Mdp):
             self.model, formula, only_initial_states=False, set_produce_schedulers=True, env=paynt.specification.property.Property.environment
         )
 
-        value = result.get_value(self.model.initial_states[0])
-        return paynt.specification.property_result.PropertyResult(prop, result, value)
+        state = self.model.initial_states[0]
+        bounds = paynt.specification.bounds.Bounds.read(result, state)
+        return paynt.specification.property_result.PropertyResult(prop, result, result.get_value(state), bounds=bounds)
 
 
 class SubmodelBuilder:

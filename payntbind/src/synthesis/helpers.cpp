@@ -85,6 +85,10 @@ void define_helpers(py::module& m) {
     m.def("set_restart_threshold_gmmxx", [](storm::SolverEnvironment& senv, uint64_t value) {
         senv.gmmxx().setRestartThreshold(value);
     });
+    // the precision of the linear equation solvers (native, gmm++ and Eigen), which solve Markov chains; stormpy sets the native one only
+    m.def("set_linear_equation_solver_precision", [](storm::SolverEnvironment& senv, storm::RationalNumber const& precision) {
+        senv.setLinearEquationSolverPrecision(precision);
+    }, py::arg("solver_environment"), py::arg("precision"));
 
     m.def("transform_until_to_eventually", &synthesis::transformUntilToEventually<double>, py::arg("formula"));
     define_helpers_vt<double>(m);

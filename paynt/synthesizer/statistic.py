@@ -6,6 +6,7 @@ import stormpy
 
 import paynt.utils.timer
 import paynt.model.model
+import paynt.specification.property
 
 if TYPE_CHECKING:
     # synthesizer.py imports this module (for Statistic itself), so only import it for annotations to avoid
@@ -40,6 +41,15 @@ class Statistic:
     # parameters
     status_period_seconds = 3
     synthesis_timer_total = paynt.utils.timer.Timer()
+    # the MDP checks of this process, and those that value iteration stopped at the iteration cap before it converged (see Property.read_bounds); a run
+    # reports what it added
+    mdp_checks = 0
+    mdp_checks_stopped_by_cap = 0
+
+    @classmethod
+    def count_mdp_check(cls, stopped_by_cap: bool) -> None:
+        cls.mdp_checks += 1
+        cls.mdp_checks_stopped_by_cap += stopped_by_cap
 
     def __init__(self, synthesizer: paynt.synthesizer.synthesizer.Synthesizer):
 
@@ -82,10 +92,12 @@ class Statistic:
         self.parameter_space_size: int | None = None
         self.synthesis_timer = paynt.utils.timer.Timer()
         self.status_horizon: float = Statistic.status_period_seconds
+        self.mdp_checks_at_start = (Statistic.mdp_checks, Statistic.mdp_checks_stopped_by_cap)
 
     def start(self, parameter_space: Any) -> None:
         logger.info(f"synthesis initiated, design space: {parameter_space.size_or_order}")
         self.parameter_space_size = parameter_space.size
+        self.mdp_checks_at_start = (Statistic.mdp_checks, Statistic.mdp_checks_stopped_by_cap)
         self.synthesis_timer.start()
         if not self.synthesis_timer_total.running:
             self.synthesis_timer_total.start()
@@ -218,6 +230,14 @@ class Statistic:
             iterations += f"{type_stats}\n"
         return iterations
 
+    def get_summary_iteration_cap(self) -> str:
+        checks = Statistic.mdp_checks - self.mdp_checks_at_start[0]
+        stopped = Statistic.mdp_checks_stopped_by_cap - self.mdp_checks_at_start[1]
+        if stopped == 0:
+            return ""
+        cap = paynt.specification.property.Property.max_minmax_iterations
+        return f"MDP checks stopped at the iteration cap ({cap} iterations) before converging: {stopped} of {checks}\n"
+
     def get_summary_synthesis(self) -> str:
         spec = self.task.specification
         if spec.optimality is not None and spec.optimality.optimum is not None:
@@ -255,7 +275,7 @@ class Statistic:
         )
         timing = f"method: {self.synthesizer.method_name}, synthesis time: {round(self.synthesis_timer.time, 2)} s"
 
-        iterations = self.get_summary_iterations()
+        iterations = self.get_summary_iterations() + self.get_summary_iteration_cap()
 
         if self.job_type == "synthesis":
             result = self.get_summary_synthesis()

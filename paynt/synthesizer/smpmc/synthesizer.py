@@ -162,6 +162,8 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
                 # otherwise just add the new exclusion to the current solver
                 solver.add(exclusions[-1])
 
+        if theory.policy_iteration_checks:
+            logger.info(f"policy iteration decided {theory.policy_iteration_checks} of {theory.mc_calls} checks: value iteration stopped at the iteration cap")
         self.explored = node.parameter_space.size
         return self.best_assignment
 

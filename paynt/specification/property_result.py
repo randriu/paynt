@@ -1,25 +1,52 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 
+from paynt.specification.bounds import Bounds, Uncertainty
 from paynt.specification.property import Property, OptimalityProperty, Specification
 
 
 class PropertyResult:
-    def __init__(self, prop: Property, result: Any, value: Any, sat: bool = False):
+    def __init__(self, prop: Property, result: Any, value: Any, sat: bool = False, bounds: Bounds | None = None):
         """:param value: None if there is no value: Storm decided the threshold without computing it, or the value of a conditional property is undefined
             (see paynt.utils.conditional)
         :param sat: without a value, whether the threshold is satisfied (not if the value is undefined)
+        :param bounds: Storm's bounds on the value, see paynt.specification.bounds
         """
         self.result = result
+        bounds = bounds if bounds is not None else Bounds()
         # only for a Cassandra-derived discounted-reward property, see Property.discount_correction_factor (a float factor, which an exact value would not take)
         if value is not None and prop.discount_factor_correction is not None:
             value = value * prop.discount_correction_factor
+            bounds = bounds.scaled(prop.discount_correction_factor)
         self.value = value
+        self.bounds = bounds
         self.sat = prop.satisfies_threshold(self.value) if value is not None else sat
         self.improves_optimum: bool | None = None if not isinstance(prop, OptimalityProperty) else prop.improves_optimum(self.value)
+
+        # why the bounds do not certify sat and improves_optimum (None if they do)
+        self.sat_uncertainty = self._uncertainty(prop, self.sat, prop.compare_to_threshold)
+        self.improves_uncertainty: Uncertainty | None = None
+        if isinstance(prop, OptimalityProperty):
+            self.improves_uncertainty = self._uncertainty(prop, prop.improves_optimum(self.value), prop.compare_to_optimum)
+
+    def _uncertainty(self, prop: Property, decision: bool, compare: Callable[[Any], bool]) -> Uncertainty | None:
+        """Why the bounds do not certify decision, drawn from the value by compare (None if they do)."""
+        if self.value is None:
+            # an undefined value is decided by graph analysis, a threshold by Storm without a value
+            return None if self.result is None else Uncertainty.NO_BOUNDS
+        if not prop.result_valid(self.value):
+            # an infinite reward is decided by graph analysis
+            return None
+        if isinstance(prop, OptimalityProperty) and prop.optimum is None:
+            # every valid value improves on no optimum, and satisfies the threshold that goes with it
+            return None
+        if self.bounds.certify(decision, compare, increasing=prop.maximizing):
+            return None
+        return self.bounds.uncertainty(Property.model_checking_precision)
 
     def __str__(self) -> str:
         if self.value is not None:

@@ -3,11 +3,12 @@
 
 from __future__ import annotations
 
-import logging
+import contextlib
 
 import pytest
 
 import paynt.parser.sketch
+import paynt.specification.property
 import paynt.synthesizer.smpmc
 import paynt.synthesizer.smpmc.checker
 import paynt.synthesizer.statistic
@@ -151,85 +152,50 @@ rewards "cost"
 endrewards
 """
 
+# value iteration needs many steps for either design: done with probability 0.5 or 0.7
+RETRY_LOOP = """dtmc
 
-class TestColoredMdpTheoryRewardConvergence:
-    """_model_check escalates from value iteration to policy iteration when the capped value iteration has not converged.
+hole int H in {0,1};
 
-    models/tests/generic-maze is a natural example: R{"steps"}max=?[F "goal"] is a large but finite value (~903.9 million) that value iteration approaches so
-    slowly that the capped run (see Property.initialize's max_minmax_iterations) returns a snapshot that is off by orders of magnitude, while the min direction
-    of the same property converges immediately.
+module m
+    s : [0..2] init 0;
+    [] s=0 & H=0 -> 0.9 : (s'=0) + 0.05 : (s'=1) + 0.05 : (s'=2);
+    [] s=0 & H=1 -> 0.9 : (s'=0) + 0.07 : (s'=1) + 0.03 : (s'=2);
+    [] s>=1 -> true;
+endmodule
+
+label "done" = s=1;
+"""
+
+
+def retry_loop_theory(tmp_path, props, forall_parameters=None):
+    (tmp_path / "sketch.templ").write_text(RETRY_LOOP)
+    (tmp_path / "sketch.props").write_text(props)
+    factory, task = paynt.parser.sketch.Sketch.load_sketch(str(tmp_path / "sketch.templ"), str(tmp_path / "sketch.props"))
+    colored_mdp = factory.build()
+    theory = paynt.synthesizer.smpmc.checker.ColoredMdpTheory(colored_mdp, task.specification.constraints[0], forall_parameters=forall_parameters)
+    sub_mdp, _selected_choices = colored_mdp.build(colored_mdp.parameter_space)
+    return theory, sub_mdp
+
+
+@contextlib.contextmanager
+def iteration_cap(cap):
+    min_max = paynt.specification.property.Property.environment.solver().min_max()
+    previous = min_max.maximal_number_of_iterations
+    min_max.maximal_number_of_iterations = cap
+    try:
+        yield
+    finally:
+        min_max.maximal_number_of_iterations = previous
+
+
+class TestColoredMdpTheoryIterationCap:
+    """_model_check lets policy iteration decide a check that value iteration stops at the iteration cap, if its value would refute and its lower bound
+    does not show the refutation.
+
+    On models/tests/generic-maze, value iteration for R{"steps"}max=?[F "goal"] (~903.9 million) stops at the cap far below the value. On RETRY_LOOP, the
+    probability of done is 0.5 or 0.7, and value iteration needs about 100 iterations.
     """
-
-    def test_the_slow_converging_direction_escalates_to_the_correct_value(self):
-        factory, task = load_sketch("tests/generic-maze")
-        colored_mdp = factory.build()
-        prop = task.specification.optimality
-        theory = paynt.synthesizer.smpmc.checker.ColoredMdpTheory(colored_mdp, prop)
-        sub_mdp, _selected_choices = colored_mdp.build(colored_mdp.parameter_space)
-
-        result = theory._model_check(sub_mdp, alt=True)  # the max (worst-case) direction
-
-        assert theory._reward_use_policy_iteration.get(True) is True
-        # the value of policy iteration, which is exact
-        assert result.value == pytest.approx(903940953.7112827, rel=1e-6)
-
-    def test_the_fast_converging_direction_does_not_escalate(self):
-        factory, task = load_sketch("tests/generic-maze")
-        colored_mdp = factory.build()
-        prop = task.specification.optimality
-        theory = paynt.synthesizer.smpmc.checker.ColoredMdpTheory(colored_mdp, prop)
-        sub_mdp, _selected_choices = colored_mdp.build(colored_mdp.parameter_space)
-
-        result = theory._model_check(sub_mdp, alt=False)  # the min (best-case) direction
-
-        assert theory._reward_use_policy_iteration.get(False, False) is False
-        assert result.value == pytest.approx(6.889152753447105, rel=1e-4)
-
-    def test_a_second_query_on_an_escalated_direction_skips_value_iteration(self, monkeypatch):
-        factory, task = load_sketch("tests/generic-maze")
-        colored_mdp = factory.build()
-        prop = task.specification.optimality
-        theory = paynt.synthesizer.smpmc.checker.ColoredMdpTheory(colored_mdp, prop)
-        sub_mdp, _selected_choices = colored_mdp.build(colored_mdp.parameter_space)
-
-        first = theory._model_check(sub_mdp, alt=True)
-        value_iterations = []
-        monkeypatch.setattr(sub_mdp, "model_check_property", lambda *args, **kwargs: value_iterations.append(args))
-        second = theory._model_check(sub_mdp, alt=True)
-
-        assert value_iterations == []
-        assert second.value == first.value
-
-    def test_an_infinite_value_of_both_does_not_escalate(self, tmp_path):
-        """No design reaches done, so the least cost is infinite in value and in policy iteration alike."""
-        (tmp_path / "sketch.templ").write_text(NEVER_DONE)
-        (tmp_path / "sketch.props").write_text('R{"cost"}min=? [F "done"]\n')
-        factory, task = paynt.parser.sketch.Sketch.load_sketch(str(tmp_path / "sketch.templ"), str(tmp_path / "sketch.props"))
-        colored_mdp = factory.build()
-        theory = paynt.synthesizer.smpmc.checker.ColoredMdpTheory(colored_mdp, task.specification.optimality)
-        sub_mdp, _selected_choices = colored_mdp.build(colored_mdp.parameter_space)
-
-        assert theory._model_check(sub_mdp, alt=False).value == float("inf")
-        assert theory._reward_convergence_verified == {False: True}
-        assert theory._reward_use_policy_iteration == {}
-
-    def test_probability_properties_are_unaffected(self, smpmc_tiny):
-        """The escalation machinery only ever triggers for reward properties -- probability values are bounded in [0,1] and don't exhibit this failure mode, so
-        a probability property should never end up flagged for policy iteration."""
-        prop = smpmc_tiny.task.specification.constraints[0]
-        theory = paynt.synthesizer.smpmc.checker.ColoredMdpTheory(smpmc_tiny.colored_mdp, prop)
-        sub_mdp, _selected_choices = smpmc_tiny.colored_mdp.build(smpmc_tiny.colored_mdp.parameter_space)
-
-        theory._model_check(sub_mdp, alt=False)
-        theory._model_check(sub_mdp, alt=True)
-
-        assert theory._reward_convergence_verified == {}
-        assert theory._reward_use_policy_iteration == {}
-
-
-class TestColoredMdpTheoryRewardVerificationOnLargeModels:
-    """A policy-iteration call is not affordable on a large sub-MDP (_PI_VERIFICATION_MAX_STATES), so value iteration's result is trusted there, once, with a
-    warning -- and the verification is still done later, on a sub-MDP small enough: the direction is not marked verified."""
 
     @staticmethod
     def maze_theory_and_sub_mdp():
@@ -239,30 +205,85 @@ class TestColoredMdpTheoryRewardVerificationOnLargeModels:
         sub_mdp, _selected_choices = colored_mdp.build(colored_mdp.parameter_space)
         return theory, sub_mdp
 
-    def test_the_verification_is_skipped_with_one_warning_per_direction(self, monkeypatch, caplog):
-        monkeypatch.setattr(paynt.synthesizer.smpmc.checker, "_PI_VERIFICATION_MAX_STATES", 1)
+    def test_a_capped_worst_case_that_would_refute_is_decided_by_policy_iteration(self):
+        """The capped worst case is below 1 million, the true one is not."""
         theory, sub_mdp = self.maze_theory_and_sub_mdp()
-        with caplog.at_level(logging.WARNING, logger="paynt.synthesizer.smpmc.checker"):
-            first = theory._model_check(sub_mdp, alt=True)
-            second = theory._model_check(sub_mdp, alt=True)
-            theory._model_check(sub_mdp, alt=False)
-        warnings = [record.message for record in caplog.records if "skipping policy-iteration verification" in record.message]
-        assert len(warnings) == 2  # once for each direction
-        assert "the alt direction" in warnings[0] and "the primary direction" in warnings[1]
-        assert f"{sub_mdp.model.nr_states} states" in warnings[0]
-        assert second.value == first.value
+        theory.prop.update_optimum(1e6)
+        stopped = paynt.synthesizer.statistic.Statistic.mdp_checks_stopped_by_cap
 
-    def test_the_direction_is_not_marked_verified_so_a_smaller_sub_mdp_is_still_verified(self, monkeypatch):
-        monkeypatch.setattr(paynt.synthesizer.smpmc.checker, "_PI_VERIFICATION_MAX_STATES", 1)
-        theory, sub_mdp = self.maze_theory_and_sub_mdp()
-        theory._model_check(sub_mdp, alt=True)
-        assert theory._reward_convergence_verified == {}
-        assert theory._reward_use_policy_iteration == {}
+        result = theory._model_check(sub_mdp, polarity=False, several_designs=True)
 
-        monkeypatch.setattr(paynt.synthesizer.smpmc.checker, "_PI_VERIFICATION_MAX_STATES", 10**6)
-        result = theory._model_check(sub_mdp, alt=True)
-        assert theory._reward_convergence_verified == {True: True}
+        assert theory.policy_iteration_checks == 1
         assert result.value == pytest.approx(903940953.7112827, rel=1e-6)
+        assert not theory._refutes(result, polarity=False, several_designs=True)
+        assert paynt.synthesizer.statistic.Statistic.mdp_checks_stopped_by_cap == stopped + 1
+
+    def test_a_capped_worst_case_that_refutes_nothing_stays(self):
+        theory, sub_mdp = self.maze_theory_and_sub_mdp()
+        theory.prop.update_optimum(1000)
+
+        result = theory._model_check(sub_mdp, polarity=False, several_designs=True)
+
+        assert result.bounds.stopped_by_cap and result.sat is False
+        assert theory.policy_iteration_checks == 0
+
+    def test_a_converged_best_case_stays(self):
+        theory, sub_mdp = self.maze_theory_and_sub_mdp()
+
+        result = theory._model_check(sub_mdp, polarity=True, several_designs=True)
+
+        assert theory.policy_iteration_checks == 0
+        assert result.value == pytest.approx(6.889152753447105, rel=1e-4)
+
+    def test_an_infinite_value_stays(self, tmp_path):
+        """No design reaches done: graph analysis gives the infinite least cost."""
+        (tmp_path / "sketch.templ").write_text(NEVER_DONE)
+        (tmp_path / "sketch.props").write_text('R{"cost"}min=? [F "done"]\n')
+        factory, task = paynt.parser.sketch.Sketch.load_sketch(str(tmp_path / "sketch.templ"), str(tmp_path / "sketch.props"))
+        colored_mdp = factory.build()
+        theory = paynt.synthesizer.smpmc.checker.ColoredMdpTheory(colored_mdp, task.specification.optimality)
+        sub_mdp, _selected_choices = colored_mdp.build(colored_mdp.parameter_space)
+
+        assert theory._model_check(sub_mdp, polarity=True, several_designs=True).value == float("inf")
+        assert theory.policy_iteration_checks == 0
+
+    def test_a_capped_best_case_does_not_refute_wrongly(self, tmp_path):
+        """After 1 iteration the best case is 0.095, the design with 0.7 satisfies P>=0.6."""
+        theory, sub_mdp = retry_loop_theory(tmp_path, 'P>=0.6 [F "done"]\n')
+
+        with iteration_cap(1):
+            assert theory.check({}, True) is None
+
+        assert theory.policy_iteration_checks == 1
+
+    def test_a_refutation_the_lower_bound_shows_stays(self, tmp_path):
+        """After 10 iterations the worst case is above 0.3 already."""
+        theory, sub_mdp = retry_loop_theory(tmp_path, 'P>=0.3 [F "done"]\n')
+
+        with iteration_cap(10):
+            result = theory._model_check(sub_mdp, polarity=False, several_designs=True)
+
+        assert result.bounds.stopped_by_cap and result.bounds.lower >= 0.3
+        assert theory.policy_iteration_checks == 0
+
+    def test_a_refutation_the_lower_bound_does_not_show_is_decided_by_policy_iteration(self, tmp_path):
+        """After 10 iterations the worst case is 0.343, its lower bound 0.326."""
+        theory, sub_mdp = retry_loop_theory(tmp_path, 'P>=0.34 [F "done"]\n')
+
+        with iteration_cap(10):
+            result = theory._model_check(sub_mdp, polarity=False, several_designs=True)
+
+        assert theory.policy_iteration_checks == 1
+        assert result.value == pytest.approx(0.5, abs=1e-4)
+
+    def test_a_robust_search_takes_no_capped_value_as_a_bound(self, tmp_path):
+        theory, sub_mdp = retry_loop_theory(tmp_path, 'P>=0.3 [F "done"]\n', forall_parameters=[0])
+
+        with iteration_cap(10):
+            result = theory._model_check(sub_mdp, polarity=False, several_designs=True)
+
+        assert theory.policy_iteration_checks == 1
+        assert result.value == pytest.approx(0.5, abs=1e-4)
 
 
 class TestColoredMdpTheoryCache:

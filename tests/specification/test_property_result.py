@@ -1,4 +1,10 @@
+import math
+
+import paynt.specification.property
 import paynt.specification.property_result
+from paynt.specification.bounds import Uncertainty
+
+from tests.helpers.models import load_sketch
 
 
 class _FakeConstraintResult:
@@ -84,3 +90,45 @@ class TestUndecidedResults:
         spec_result = _spec_result(constraint_sats=[True], optimality_result=opt)
         assert spec_result.undecided_results() == [opt]
         assert spec_result.undecided_results() == [spec_result.undecided_result()]
+
+
+class TestBoundsOfChecks:
+    """Storm's bounds on real checks of models/tests/generic-maze, and whether they certify the verdict."""
+
+    @staticmethod
+    def maze():
+        factory, task = load_sketch("tests/generic-maze")
+        colored_mdp = factory.build()
+        mdp, _selected_choices = colored_mdp.build(colored_mdp.parameter_space)
+        return colored_mdp, task.specification.optimality, mdp
+
+    def test_a_best_case_stopped_by_the_cap_could_wrongly_rule_out_designs(self):
+        """R{"steps"}max is ~903.9 million, value iteration stops at the cap far below 1 million: no design seems to improve on it."""
+        _colored_mdp, _prop, mdp = self.maze()
+        prop = paynt.specification.property.construct_reward_property("steps", minimizing=False, target_label="goal")
+        prop.update_optimum(1e6)
+
+        result = mdp.model_check_property(prop)
+
+        assert result.bounds.stopped_by_cap and result.bounds.upper is None
+        assert result.bounds.lower <= result.value < 1e6
+        assert (result.improves_optimum, result.improves_uncertainty) == (False, Uncertainty.CAP)
+
+    def test_a_converged_best_case_is_certified(self):
+        _colored_mdp, prop, mdp = self.maze()
+        prop.update_optimum(10)
+
+        result = mdp.model_check_property(prop)
+
+        assert result.bounds.lower <= result.value <= result.bounds.upper
+        assert result.improves_optimum is True and result.improves_uncertainty is None
+
+    def test_the_default_solver_for_a_design_gives_no_upper_bound(self):
+        colored_mdp, prop, _mdp = self.maze()
+        design = colored_mdp.build_assignment(colored_mdp.parameter_space.pick_any())
+        prop.update_optimum(math.inf)
+
+        result = design.model_check_property(prop)
+
+        assert result.bounds.upper is None and not result.bounds.stopped_by_cap
+        assert (result.improves_optimum, result.improves_uncertainty) == (True, Uncertainty.NO_BOUNDS)

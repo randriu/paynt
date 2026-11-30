@@ -5,6 +5,7 @@ from typing import Any
 import stormpy
 import payntbind
 
+import paynt.specification.bounds
 import paynt.utils.error_handling
 import fractions
 import math
@@ -92,12 +93,13 @@ class Property:
 
     # model checking environment (method & precision)
     environment: stormpy.Environment | None = None
-    # model checking precision
+    # --precision: model checking precision for MDPs (and conditional properties)
     model_checking_precision: float = 1e-4
+    # --dtmc-precision: model checking precision for Markov chains, Storm's default
+    dtmc_precision: float = 1e-6
     # cap on minmax (value-iteration-family) solver iterations: without one, a non-converging direction (e.g. a reward property that never stabilizes) can hang
     # indefinitely, which matters most for SMPMC, as it model-checks once per relevant theory-solver decision
     max_minmax_iterations: int = 10000
-    # TODO once Storm has a new release we should be able to check for convergence
     # --sound: apply no iteration caps
     sound: bool = False
     # --conditional-algorithm: Storm's algorithm for conditional properties (see CONDITIONAL_ALGORITHMS)
@@ -107,16 +109,23 @@ class Property:
     def set_model_checking_precision(cls, precision: float) -> None:
         cls.model_checking_precision = precision
         assert cls.environment is not None, "Property.initialize must be called before setting precision"
-        cls.environment.solver().native().precision = stormpy.Rational(precision)
         cls.environment.solver().min_max().precision = stormpy.Rational(precision)
         conditional = cls.environment.modelchecker().conditional()
         conditional.precision = stormpy.Rational(precision)
         conditional.relative_precision = False
 
     @classmethod
+    def set_dtmc_precision(cls, precision: float) -> None:
+        """The precision of the linear equation solvers, which solve Markov chains."""
+        cls.dtmc_precision = precision
+        assert cls.environment is not None, "Property.initialize must be called before setting precision"
+        payntbind.synthesis.set_linear_equation_solver_precision(cls.environment.solver(), stormpy.Rational(precision))
+
+    @classmethod
     def initialize(cls, use_exact: bool = False) -> None:
         cls.environment = stormpy.Environment()
         cls.set_model_checking_precision(cls.model_checking_precision)
+        cls.set_dtmc_precision(cls.dtmc_precision)
         if not cls.sound:
             cls.environment.solver().min_max().maximal_number_of_iterations = cls.max_minmax_iterations
 
@@ -151,6 +160,25 @@ class Property:
             )
         finally:
             min_max.maximal_number_of_iterations = cap
+
+    @classmethod
+    def read_bounds(cls, model: Any, result: Any, state: int, capped: bool = True) -> paynt.specification.bounds.Bounds:
+        """Storm's bounds on the value of state in result, which model_check(model, ..., capped=capped) gave.
+
+        Optimistic value iteration gives a lower bound always and an upper bound once it has converged, so its result for an MDP with no upper bound stopped
+        at the iteration cap.
+        """
+        assert cls.environment is not None, "Property.initialize must be called before model checking"
+        min_max = cls.environment.solver().min_max()
+        stopped_by_cap = (
+            capped
+            and min_max.maximal_number_of_iterations < 2**64 - 1
+            and min_max.method == stormpy.environments.MinMaxMethod.OPTIMISTIC_VALUE_ITERATION
+            and model.is_nondeterministic_model
+            and result.has_lower_bounds()
+            and not result.has_upper_bounds()
+        )
+        return paynt.specification.bounds.Bounds.read(result, state, stopped_by_cap)
 
     @classmethod
     def compute_expected_visits(cls, model: Any) -> list[float]:
@@ -333,7 +361,12 @@ class Property:
         return self.reward and self.maximizing and value == math.inf
 
     def satisfies_threshold(self, value: Any) -> bool:
-        return self.result_valid(value) and self.op(value, self.threshold)
+        return self.result_valid(value) and self.compare_to_threshold(value)
+
+    def compare_to_threshold(self, value: Any) -> bool:
+        """The comparison satisfies_threshold makes of a valid value: it holds for every value above one for which it holds if the property maximizes,
+        else for every value below."""
+        return self.op(value, self.threshold)
 
     def satisfies_threshold_within_precision(self, value: Any) -> bool:
         return self.result_valid(value) and self.op(value, self.threshold_plus_precision)
@@ -450,10 +483,17 @@ class OptimalityProperty(Property):
         return b is None or (Property.above_model_checking_precision(a, b) and self.op(a, b))
 
     def satisfies_threshold(self, value: Any) -> bool:
-        return self.result_valid(value) and self.meets_op(value, self.threshold)
+        return self.result_valid(value) and self.compare_to_threshold(value)
+
+    def compare_to_threshold(self, value: Any) -> bool:
+        return self.meets_op(value, self.threshold)
 
     def improves_optimum(self, value: Any) -> bool:
-        return self.result_valid(value) and self.meets_op(value, self.optimum)
+        return self.result_valid(value) and self.compare_to_optimum(value)
+
+    def compare_to_optimum(self, value: Any) -> bool:
+        """The comparison improves_optimum makes of a valid value, monotone like compare_to_threshold."""
+        return self.meets_op(value, self.optimum)
 
     def update_optimum(self, optimum: Any) -> None:
         self.optimum = optimum

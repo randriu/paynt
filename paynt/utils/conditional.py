@@ -63,14 +63,16 @@ def model_check(
 
     if stormpy.models.SparseDtmc.is_instantiation(mdp.model):
         result = paynt.specification.property.Property.model_check(mdp.model, prop.formula)
-        return paynt.specification.property_result.PropertyResult(prop, result, result.get_value(mdp.initial_state))
+        bounds = paynt.specification.property.Property.read_bounds(mdp.model, result, mdp.initial_state)
+        return paynt.specification.property_result.PropertyResult(prop, result, result.get_value(mdp.initial_state), bounds=bounds)
     if isinstance(prop, paynt.specification.property.OptimalityProperty) or mdp.is_deterministic or not 0 < prop.threshold < 1:
         formula = prop.formula_alt if alt else prop.formula
     else:
         formula = prop.formula_with_bound_alt if alt else prop.formula_with_bound
     result = paynt.specification.property.Property.model_check(mdp.model, formula, only_initial_states=True, capped=False)
     if result.is_quantitative():
-        return paynt.specification.property_result.PropertyResult(prop, result, result.get_value(mdp.initial_state))
+        bounds = paynt.specification.property.Property.read_bounds(mdp.model, result, mdp.initial_state, capped=False)
+        return paynt.specification.property_result.PropertyResult(prop, result, result.get_value(mdp.initial_state), bounds=bounds)
     # by state: the truth values of a result for some states are stored one per such state, so the vector of a result for the initial state alone has one
     return paynt.specification.property_result.PropertyResult(prop, result, None, sat=result[mdp.initial_state])
 
