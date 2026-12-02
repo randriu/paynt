@@ -1,0 +1,18 @@
+// The least conditional probability over the MDP of this sketch is 37/58. Storm's bisection computes it exactly only with the precision 0 (its default in
+// exact arithmetic), see Property.initialize. Found by a search of the random sketches of tests/soundness/test_random_sketches.py (seed 274).
+dtmc
+
+hole int H in {0..1};
+
+module m
+    s : [0..3] init 0;
+    [] s=0 & H=0 -> 4/11 : (s'=1) + 4/11 : (s'=0) + 3/11 : (s'=3);
+    [] s=0 & H=1 -> 3/4 : (s'=3) + 1/4 : (s'=1);
+    [] s=1 & H=0 -> 1/3 : (s'=3) + 1/3 : (s'=1) + 1/3 : (s'=0);
+    [] s=1 & H=1 -> 3/10 : (s'=2) + 4/10 : (s'=3) + 3/10 : (s'=0);
+    [] s=2 -> true;
+    [] s=3 -> true;
+endmodule
+
+label "goal" = s=3;
+label "condition" = s=1;

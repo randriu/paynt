@@ -1,0 +1,23 @@
+pomdp
+
+// rooms s=1 and s=2 look the same: a policy of the POMDP takes one action in both and reaches the goal with 1/2, given the condition; the MDP's best scheduler
+// takes a in s=1 and b in s=2, which always reaches it
+
+observables
+    o
+endobservables
+
+module m
+    s : [0..4] init 0;
+    o : [0..2] init 0;
+
+    [] s=0 -> 1/2 : (s'=1) & (o'=1) + 1/2 : (s'=2) & (o'=1);
+    [a] s=1 -> (s'=3) & (o'=2);
+    [b] s=1 -> (s'=4) & (o'=2);
+    [a] s=2 -> (s'=4) & (o'=2);
+    [b] s=2 -> (s'=3) & (o'=2);
+    [] s>=3 -> true;
+endmodule
+
+label "goal" = s=3;
+label "condition" = s>=3;

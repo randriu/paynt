@@ -10,6 +10,7 @@ import paynt.synthesizer.synthesizer
 import paynt.synthesizer.search_node
 import paynt.specification.property_result
 import paynt.model.model
+import paynt.utils.conditional
 import paynt.utils.error_handling
 import paynt.utils.scoring
 
@@ -22,6 +23,9 @@ def scheduler_scores(
     colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask, mdp: Any, prop: Any, result: Any, selection: list[list[int]]
 ) -> dict[int, float] | None:
     inconsistent_assignments = {parameter: options for parameter, options in enumerate(selection) if len(options) > 1}
+    if prop.is_conditional:
+        # Storm gives no state values for it
+        return paynt.utils.conditional.backward_scores(colored_mdp, mdp, prop, result.get_scheduler(), inconsistent_assignments)
     choice_values = paynt.model.model.ModelIndex.choice_values(mdp.model, prop, result.get_value_vector())
     choices = result.get_scheduler().compute_action_support(mdp.model.nondeterministic_choice_indices)
     expected_visits = paynt.model.model.ModelIndex.compute_expected_visits(mdp.model, prop, choices, disable_expected_visits=task.disable_expected_visits)
@@ -68,7 +72,7 @@ def set_design_apart(
         is halved
     """
     assert node.mdp is not None
-    used = colored_mdp.scheduler_selection(node.mdp, result.primary.result.get_scheduler()) if result is not None else []
+    used = colored_mdp.scheduler_selection(node.mdp, result.primary.result.get_scheduler(), result.prop) if result is not None else []
     splitters = [parameter for parameter, options in enumerate(used) if options and node.parameter_space.parameter_num_options(parameter) > 1]
     if not splitters:
         # every design of the node agrees with it where it matters, though the model has not collapsed into one design yet
@@ -197,7 +201,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
                 continue
 
             # a design the best case comes from may satisfy the whole specification, which says nothing about the other designs
-            result.primary_selection, consistent = self.colored_mdp.scheduler_is_consistent(mdp, node, result.primary.result, spec)
+            result.primary_selection, consistent = self.colored_mdp.scheduler_is_consistent(mdp, node, result.primary.result, spec, constraint)
             assignment = node.parameter_space.assume_options_copy(result.primary_selection) if consistent else None
             design = self.build_design(assignment) if assignment is not None else None
             if design is not None:
@@ -248,6 +252,8 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         spec = self.task.specification
         opt = spec.optimality
         assert opt is not None
+        if several_designs and opt.is_conditional and opt.optimum is not None and not mdp.is_deterministic:
+            return self.check_conditional_objective(node, model)
         result = paynt.specification.property_result.MdpOptimalityResult(opt)
 
         # the best case: no design does better
@@ -263,7 +269,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
 
         result.can_improve = True
         if several_designs:
-            result.primary_selection, consistent = self.colored_mdp.scheduler_is_consistent(mdp, node, result.primary.result, spec)
+            result.primary_selection, consistent = self.colored_mdp.scheduler_is_consistent(mdp, node, result.primary.result, spec, opt)
             if not consistent:
                 return result
             assignment = node.parameter_space.assume_options_copy(result.primary_selection)
@@ -292,6 +298,44 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             result.can_improve = False
         # else it improves the optimum but violates a constraint, which other designs may satisfy
         return result
+
+    def check_conditional_objective(
+        self, node: paynt.synthesizer.search_node.SearchNode, model: paynt.model.model.Mdp
+    ) -> paynt.specification.property_result.MdpOptimalityResult:
+        """check_objective for a conditional objective of a node with several designs, once there is an optimum: Storm decides whether some design improves on
+        it, which is much faster than computing the best case (see paynt.utils.conditional.decide_improvement).
+
+        The design of a consistent scheduler that does is then the one to improve on, until none does.
+        """
+        mdp = node.mdp
+        assert mdp is not None
+        spec = self.task.specification
+        opt = spec.optimality
+        assert opt is not None
+        result = paynt.specification.property_result.MdpOptimalityResult(opt)
+        bound = opt.optimum
+        while True:
+            result.primary = paynt.utils.conditional.decide_improvement(model, opt, bound)
+            # if no design improves on the bound, the design found last, if any, is the best of the node
+            result.can_improve = result.primary.sat
+            if not result.primary.sat:
+                return result
+            result.primary_selection, consistent = self.colored_mdp.scheduler_is_consistent(mdp, node, result.primary.result, spec, opt)
+            if not consistent:
+                return result
+            assignment = node.parameter_space.assume_options_copy(result.primary_selection)
+            design = self.build_design(assignment)
+            if design is None:
+                # it is skipped, the other designs may not be
+                return result
+            res = design.check_specification(spec)
+            assert res.constraints_result is not None
+            value = res.optimality_result.value
+            if not (res.constraints_result.sat and opt.result_valid(value) and opt.meets_op(value, bound)):
+                # it violates a constraint, which other designs may satisfy; or it does not beat the bound after all, within the model checking precision
+                return result
+            result.improving_assignment, result.improving_value = assignment, value
+            bound = value
 
     def verify_parameter_space(self, node: paynt.synthesizer.search_node.SearchNode) -> None:
         parent_selected_choices = node.parent_info.selected_choices if node.parent_info is not None else None

@@ -50,7 +50,9 @@ def _threshold_specification(optimality: paynt.specification.property.Optimality
         tolerance = paynt.specification.property.Property.model_checking_precision * max(1, abs(value))
         bound = value + tolerance if optimality.minimizing else value - tolerance
     comparison = stormpy.logic.ComparisonType.LEQ if optimality.minimizing else stormpy.logic.ComparisonType.GEQ
-    formula.set_bound(comparison, stormpy.expressions.ExpressionManager().rational(stormpy.Rational(bound)))
+    # not stormpy.Rational(bound) for an exact bound, which rounds it to a float
+    threshold = bound if isinstance(bound, stormpy.Rational) else stormpy.Rational(bound)
+    formula.set_bound(comparison, stormpy.expressions.ExpressionManager().rational(threshold))
     formula.remove_optimality_type()
     prop = paynt.specification.property.Property(stormpy.logic.Property("", formula, set()), optimality.use_exact)
     prop.discount_factor_correction = optimality.discount_factor_correction
