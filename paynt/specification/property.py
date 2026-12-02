@@ -98,9 +98,10 @@ class Property:
     # --dtmc-precision: model checking precision for Markov chains, Storm's default
     dtmc_precision: float = 1e-6
     # cap on minmax (value-iteration-family) solver iterations: without one, a non-converging direction (e.g. a reward property that never stabilizes) can hang
-    # indefinitely, which matters most for SMPMC, as it model-checks once per relevant theory-solver decision
+    # indefinitely, which matters most for SMPMC, as it model-checks once per relevant theory-solver decision. A check stopped by it is detected (see
+    # read_bounds).
     max_minmax_iterations: int = 10000
-    # --sound: apply no iteration caps
+    # --sound: decide by the verdicts Storm's bounds certify only (see paynt.specification.bounds); a verdict they leave open is undecided
     sound: bool = False
     # --conditional-algorithm: Storm's algorithm for conditional properties (see CONDITIONAL_ALGORITHMS)
     conditional_algorithm: str = "default"
@@ -126,21 +127,23 @@ class Property:
         cls.environment = stormpy.Environment()
         cls.set_model_checking_precision(cls.model_checking_precision)
         cls.set_dtmc_precision(cls.dtmc_precision)
-        if not cls.sound:
-            cls.environment.solver().min_max().maximal_number_of_iterations = cls.max_minmax_iterations
+        cls.environment.solver().min_max().maximal_number_of_iterations = cls.max_minmax_iterations
 
         se = cls.environment.solver()
-        # se.set_linear_equation_solver_type(stormpy.environments.EquationSolverType.NATIVE)
-        # se.set_linear_equation_solver_type(stormpy.environments.EquationSolverType.GMMXX)
-        # se.set_linear_equation_solver_type(stormpy.environments.EquationSolverType.EIGEN)
-        se.set_linear_equation_solver_type(stormpy.environments.EquationSolverType.TOPOLOGICAL)
+        if cls.sound and not use_exact:
+            # Storm picks methods that give bounds; Markov chains are solved directly (SparseLU), as the sound iterative methods do not converge on chains
+            # with a huge expected reward
+            se.force_soundness = True
+            se.set_linear_equation_solver_type(stormpy.environments.EquationSolverType.EIGEN)
+        else:
+            se.set_linear_equation_solver_type(stormpy.environments.EquationSolverType.TOPOLOGICAL)
 
         if use_exact:
             se.min_max().method = stormpy.environments.MinMaxMethod.POLICY_ITERATION
         else:
             se.min_max().method = stormpy.environments.MinMaxMethod.OPTIMISTIC_VALUE_ITERATION
 
-        cls.environment.modelchecker().conditional().algorithm = CONDITIONAL_ALGORITHMS[cls.conditional_algorithm]
+        cls.environment.modelchecker().conditional().algorithm = CONDITIONAL_ALGORITHMS[cls.sound_conditional_algorithm()]
         if use_exact:
             # Storm computes a conditional value exactly only with precision 0, its default in exact arithmetic (set_model_checking_precision overrides it)
             cls.environment.modelchecker().conditional().precision = stormpy.Rational(0)
@@ -185,11 +188,24 @@ class Property:
         result = stormpy.analysis.compute_expected_number_of_visits(model, environment=cls.environment)
         return list(result.get_value_vector())
 
+    @classmethod
+    def sound_conditional_algorithm(cls) -> str:
+        """The conditional algorithm to use: in sound mode, restart rather than Storm's default bisection, which Storm does not consider sound."""
+        if cls.sound and cls.conditional_algorithm == "default":
+            return "restart"
+        return cls.conditional_algorithm
+
     @staticmethod
     def above_model_checking_precision(a: Any, b: Any) -> bool:
+        """Whether a and b differ by more than model checking tells apart: the precision, or in sound mode the width of the bounds of a converged check
+        (twice the precision, relative to a large value), so that the bounds can show it."""
         if isinstance(a, stormpy.Rational):
             return True
-        return abs(a - b) > Property.model_checking_precision
+        if not Property.sound:
+            return abs(a - b) > Property.model_checking_precision
+        if math.isinf(b):
+            return a != b
+        return abs(a - b) > 2 * Property.model_checking_precision * max(1.0, abs(b))
 
     def __init__(self, prop: Any, use_exact: bool = False):
         self.property = prop

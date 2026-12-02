@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -15,6 +16,8 @@ class PropertyResult:
             (see paynt.utils.conditional)
         :param sat: without a value, whether the threshold is satisfied (not if the value is undefined)
         :param bounds: Storm's bounds on the value, see paynt.specification.bounds
+
+        In sound mode (Property.sound), a verdict the bounds do not certify is None: undecided.
         """
         self.result = result
         bounds = bounds if bounds is not None else Bounds()
@@ -24,7 +27,8 @@ class PropertyResult:
             bounds = bounds.scaled(prop.discount_correction_factor)
         self.value = value
         self.bounds = bounds
-        self.sat = prop.satisfies_threshold(self.value) if value is not None else sat
+        self.maximizing = prop.maximizing
+        self.sat: bool | None = prop.satisfies_threshold(self.value) if value is not None else sat
         self.improves_optimum: bool | None = None if not isinstance(prop, OptimalityProperty) else prop.improves_optimum(self.value)
 
         # why the bounds do not certify sat and improves_optimum (None if they do)
@@ -32,6 +36,28 @@ class PropertyResult:
         self.improves_uncertainty: Uncertainty | None = None
         if isinstance(prop, OptimalityProperty):
             self.improves_uncertainty = self._uncertainty(prop, prop.improves_optimum(self.value), prop.compare_to_optimum)
+        if Property.sound:
+            if self.sat_uncertainty is not None:
+                self.sat = None
+            if self.improves_uncertainty is not None:
+                self.improves_optimum = None
+
+    @property
+    def guaranteed_value(self) -> Any:
+        """The value the property is sure to reach: in sound mode the bound on the side away from its goal (the lower one if it maximizes), else the value."""
+        if not Property.sound or self.value is None or self.value == math.inf:
+            return self.value
+        return self.bounds.lower if self.maximizing else self.bounds.upper
+
+    @property
+    def optimistic_value(self) -> Any:
+        """The best the value can be: in sound mode the bound on the side of the property's goal (infinite if unknown), else the value."""
+        if not Property.sound or self.value is None or self.value == math.inf:
+            return self.value
+        bound = self.bounds.upper if self.maximizing else self.bounds.lower
+        if bound is None:
+            return math.inf if self.maximizing else -math.inf
+        return bound
 
     def _uncertainty(self, prop: Property, decision: bool, compare: Callable[[Any], bool]) -> Uncertainty | None:
         """Why the bounds do not certify decision, drawn from the value by compare (None if they do)."""
@@ -86,27 +112,27 @@ class SpecificationResult:
     def __str__(self) -> str:
         return str(self.constraints_result) + " : " + str(self.optimality_result)
 
-    def accepting_dtmc(self, specification: Specification) -> tuple[bool, Any | None]:
+    def accepting_dtmc(self, specification: Specification) -> tuple[bool | None, Any | None]:
         """Check whether the given specification is satisfied by this result's dtmc.
 
-        :return: (1) whether specification is satisfied (dtmc is accepting)
-        :return: (2) new optimal value associated with the accepting dtmc (can be None if no optimality)
+        :return: (1) whether specification is satisfied (dtmc is accepting), None if that is undecided (sound mode)
+        :return: (2) new optimal value associated with the accepting dtmc (can be None if no optimality): the value it is sure to reach
         """
         assert self.constraints_result is not None
-        if not self.constraints_result.sat:
-            # constraints not sat
-            return False, None
+        if self.constraints_result.sat is not True:
+            # constraints not sat, or undecided
+            return self.constraints_result.sat, None
 
         if self.optimality_result is None:
             # constraints sat and no optimality
             return True, None
 
         if not self.optimality_result.improves_optimum:
-            # constraints sat and optimality not sat
-            return False, None
+            # constraints sat and optimality not sat, or undecided
+            return self.optimality_result.improves_optimum, None
 
         # constraints sat and optimality sat
-        return True, self.optimality_result.value
+        return True, self.optimality_result.guaranteed_value
 
     def undecided_result(self) -> Any:
         if self.optimality_result is not None and self.optimality_result.can_improve:

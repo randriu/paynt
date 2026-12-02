@@ -15,6 +15,10 @@ import stormpy
 
 import paynt.utils.coloring
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
     import paynt.colored_mdp
     import paynt.model.model
@@ -336,6 +340,29 @@ def require_method_ar(method: str, what: str) -> None:
     """Raise ValueError unless method is "ar", for what (a noun phrase, e.g. "--dtnest") that always searches with AR over ColoringSmt."""
     if method != "ar":
         raise ValueError(f"{what} does not support method {method!r}: it always uses AR over ColoringSmt, use method 'ar'")
+
+
+def require_unsound_mode(sound: bool, what: str, reason: str, alternative: str | None = None) -> None:
+    """Raise NotImplementedError in sound mode (--sound) for what (a noun phrase), whose verdicts it cannot certify for the given reason."""
+    if sound:
+        message = f"--sound does not support {what}: {reason}"
+        raise NotImplementedError(message if alternative is None else f"{message}; {alternative}")
+
+
+def require_sound_specification(specification: paynt.specification.property.Specification, sound: bool) -> None:
+    """In sound mode, raise NotImplementedError for a discounted reward, which Storm gives no bounds, and warn that conditional values are trusted to the
+    precision (see paynt.utils.conditional.bounds_of)."""
+    if not sound:
+        return
+    discounted_kinds = (stormpy.logic.DiscountedCumulativeRewardFormula, stormpy.logic.DiscountedTotalRewardFormula)
+    discounted = [str(prop).strip() for prop in specification.all_properties() if isinstance(prop.formula.subformula, discounted_kinds)]
+    if discounted:
+        raise NotImplementedError(f"--sound does not support discounted rewards such as {'; '.join(discounted)}: Storm gives their values no bounds")
+    conditionals = [str(prop).strip() for prop in specification.all_properties() if prop.is_conditional]
+    if conditionals:
+        logger.warning(
+            f"--sound: Storm gives conditional values such as {'; '.join(conditionals)} no bounds, so they are trusted to the model checking precision"
+        )
 
 
 def _identifiers(expression: Any) -> set[str]:

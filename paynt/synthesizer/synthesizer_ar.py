@@ -8,6 +8,7 @@ import paynt.task
 import paynt.parameter_space.parameter_space
 import paynt.synthesizer.synthesizer
 import paynt.synthesizer.search_node
+import paynt.specification.property
 import paynt.specification.property_result
 import paynt.model.model
 import paynt.utils.conditional
@@ -181,6 +182,10 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         # the best and the worst case over several designs bound each of them; a single design is checked like its own model, by the best case alone (see
         # Mdp.check_specification)
         several_designs = node.parameter_space.size > 1
+        sound = paynt.specification.property.Property.sound
+        if sound and not several_designs:
+            # its own model is a Markov chain, which Storm solves exactly
+            model = self.colored_mdp.build_assignment(node.parameter_space)
         # a design of the node that satisfies the whole specification, found among the designs the best cases come from, and its value of the objective
         admissible_assignment: paynt.parameter_space.parameter_space.ParameterSpace | None = None
         admissible_value: Any = None
@@ -191,13 +196,13 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             result = paynt.specification.property_result.MdpPropertyResult(constraint)
             results[index] = result
 
-            # the best case: if it violates the constraint, every design does
+            # the best case: if it violates the constraint, every design does (undecided in sound mode if the bounds leave it open, see Property.sound)
             result.primary = model.model_check_property(constraint)
-            if not result.primary.sat and not (several_designs and constraint.best_case_is_unknown(result.primary.value)):
+            if result.primary.sat is False and not (several_designs and constraint.best_case_is_unknown(result.primary.value)):
                 result.sat = False
                 break
             if not several_designs:
-                result.sat = True
+                result.sat = result.primary.sat
                 continue
 
             # a design the best case comes from may satisfy the whole specification, which says nothing about the other designs
@@ -215,7 +220,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             if mdp.is_deterministic and result.primary.value != result.secondary.value:
                 logger.warning("WARNING: model is deterministic but min<max")
             if not constraint.best_case_is_unknown(result.primary.value):
-                if result.secondary.sat:
+                if result.secondary.sat is True:
                     result.sat = True
             elif result.secondary.value == math.inf:
                 # the least reward is infinite too: no design surely reaches the target
@@ -235,6 +240,10 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
                 admissible_assignment = assignment
 
         spec_result.evaluate(admissible_assignment, admissible_value)
+        if sound and spec_result.can_improve and spec_result.constraints_result.sat is None and (not several_designs or mdp.is_deterministic):
+            # undecided, and every design of the node behaves like the one checked, so no split decides it
+            self.record_undecided(node.parameter_space)
+            spec_result.can_improve = False
         node.analysis_result = spec_result
 
     def build_design(self, assignment: paynt.parameter_space.parameter_space.ParameterSpace) -> paynt.model.model.SubMdp | None:
@@ -263,7 +272,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             improves = model.model_check_property(opt, alt=True).value != math.inf
         else:
             improves = result.primary.improves_optimum
-        if not improves:
+        if improves is False:
             result.can_improve = False
             return result
 
@@ -283,20 +292,27 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         res = design.check_specification(spec)
         assert res.constraints_result is not None
         value = res.optimality_result.value
-        if res.constraints_result.sat and opt.improves_optimum(value):
+        # in sound mode, each verdict is None if the bounds leave it open (see Property.sound)
+        accepting, improving_value = res.accepting_dtmc(spec)
+        if accepting:
             result.improving_assignment = assignment
-            result.improving_value = value
+            result.improving_value = improving_value
             # the best design of the node if it attains the best case; Storm's scheduler for a minimized reward may not (with an end component of zero
             # reward), and then another design may do better
-            result.can_improve = several_designs and opt.meets_op(result.primary.value, value)
+            result.can_improve = several_designs and opt.meets_op(result.primary.optimistic_value, improving_value)
         elif several_designs and not opt.result_valid(value):
             # it never surely reaches the target, the other designs may: the best case is infinite, or Storm's scheduler for a finite one is not the best (for
             # a minimized reward it can pick a choice that leaves the target unreachable)
             pass
-        elif not opt.improves_optimum(value) or not several_designs or mdp.is_deterministic:
-            # it does not improve the optimum, so no design does; or the designs all behave like it
+        elif res.optimality_result.improves_optimum is False:
+            # it does not improve the optimum, so no design does
             result.can_improve = False
-        # else it improves the optimum but violates a constraint, which other designs may satisfy
+        elif not several_designs or mdp.is_deterministic:
+            # the designs all behave like it: it violates a constraint, or it is undecided
+            if res.constraints_result.sat is not False:
+                self.record_undecided(node.parameter_space)
+            result.can_improve = False
+        # else it improves the optimum (or may) but violates a constraint (or may), which other designs may satisfy
         return result
 
     def check_conditional_objective(
@@ -330,8 +346,8 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
                 return result
             res = design.check_specification(spec)
             assert res.constraints_result is not None
-            value = res.optimality_result.value
-            if not (res.constraints_result.sat and opt.result_valid(value) and opt.meets_op(value, bound)):
+            value = res.optimality_result.guaranteed_value
+            if not (res.constraints_result.sat is True and opt.result_valid(value) and opt.meets_op(value, bound)):
                 # it violates a constraint, which other designs may satisfy; or it does not beat the bound after all, within the model checking precision
                 return result
             result.improving_assignment, result.improving_value = assignment, value

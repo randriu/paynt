@@ -240,14 +240,19 @@ class Statistic:
 
     def get_summary_synthesis(self) -> str:
         spec = self.task.specification
+        undecided = sum(parameter_space.size for parameter_space in self.synthesizer.undecided)
+        undecided_line = f"\nundecided designs (sound model checking could not decide them): {undecided}" if undecided else ""
         if spec.optimality is not None and spec.optimality.optimum is not None:
             if isinstance(spec.optimality.optimum, stormpy.Rational):
                 optimum = spec.optimality.optimum
             else:
                 optimum = round(spec.optimality.optimum, 6)
-            return f"optimum: {optimum}"
-        feasible = "yes" if self.synthesized_assignment is not None else "no"
-        return f"feasible: {feasible}"
+            return f"optimum: {optimum}{undecided_line}"
+        if self.synthesized_assignment is not None:
+            feasible = "yes"
+        else:
+            feasible = "unknown" if undecided else "no"
+        return f"feasible: {feasible}{undecided_line}"
 
     def get_summary_evaluation(self) -> str:
         import paynt.synthesizer.synthesizer
@@ -257,7 +262,9 @@ class Statistic:
         members_sat = sum([evaluation.parameter_space.size for evaluation in self.evaluations if evaluation.sat])
         members_total = self.colored_mdp.parameter_space.size
         members_sat_percentage = int(round(members_sat / members_total * 100, 0))
-        return f"satisfied {members_sat}/{members_total} members ({members_sat_percentage}%)"
+        undecided = sum(parameter_space.size for parameter_space in self.synthesizer.undecided)
+        undecided_text = f", {undecided} undecided (sound model checking could not decide them)" if undecided else ""
+        return f"satisfied {members_sat}/{members_total} members ({members_sat_percentage}%){undecided_text}"
 
     def get_summary(self) -> str:
         specification = self.get_summary_specification()

@@ -10,11 +10,13 @@ that observes which set it entered may then change its choices.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any
 
 import stormpy
 import payntbind
 
+import paynt.specification.bounds
 import paynt.specification.property
 import paynt.specification.property_result
 
@@ -63,18 +65,27 @@ def model_check(
 
     if stormpy.models.SparseDtmc.is_instantiation(mdp.model):
         result = paynt.specification.property.Property.model_check(mdp.model, prop.formula)
-        bounds = paynt.specification.property.Property.read_bounds(mdp.model, result, mdp.initial_state)
-        return paynt.specification.property_result.PropertyResult(prop, result, result.get_value(mdp.initial_state), bounds=bounds)
+        return paynt.specification.property_result.PropertyResult(prop, result, result.get_value(mdp.initial_state), bounds=bounds_of(mdp, result))
     if isinstance(prop, paynt.specification.property.OptimalityProperty) or mdp.is_deterministic or not 0 < prop.threshold < 1:
         formula = prop.formula_alt if alt else prop.formula
     else:
         formula = prop.formula_with_bound_alt if alt else prop.formula_with_bound
     result = paynt.specification.property.Property.model_check(mdp.model, formula, only_initial_states=True, capped=False)
     if result.is_quantitative():
-        bounds = paynt.specification.property.Property.read_bounds(mdp.model, result, mdp.initial_state, capped=False)
+        bounds = bounds_of(mdp, result, capped=False)
         return paynt.specification.property_result.PropertyResult(prop, result, result.get_value(mdp.initial_state), bounds=bounds)
     # by state: the truth values of a result for some states are stored one per such state, so the vector of a result for the initial state alone has one
     return paynt.specification.property_result.PropertyResult(prop, result, None, sat=result[mdp.initial_state])
+
+
+def bounds_of(mdp: paynt.model.model.Mdp, result: Any, capped: bool = True) -> paynt.specification.bounds.Bounds:
+    """Storm's bounds on the value of the initial state of mdp in result. Storm gives a conditional value none: in sound mode, PAYNT trusts the value to the
+    precision Storm was asked for (see Property.sound_conditional_algorithm and paynt.utils.error_handling.warn_about_sound_conditionals)."""
+    value = result.get_value(mdp.initial_state)
+    if not paynt.specification.property.Property.sound or not isinstance(value, float) or math.isinf(value):
+        return paynt.specification.property.Property.read_bounds(mdp.model, result, mdp.initial_state, capped=capped)
+    precision = paynt.specification.property.Property.model_checking_precision
+    return paynt.specification.bounds.Bounds(max(0.0, value - precision), min(1.0, value + precision))
 
 
 def decide_improvement(

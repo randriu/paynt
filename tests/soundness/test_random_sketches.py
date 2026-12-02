@@ -98,3 +98,13 @@ def test_every_engine_gives_the_reference_answer(seed, tmp_path):
     properties = random_specification(rng, sketch_path)
     wrong = wrong_answers(sketch_path, properties, tmp_path)
     assert not wrong, f"{wrong}\n{properties}\n{sketch_path.read_text()}"
+
+
+@pytest.mark.parametrize("seed", range(FIRST_SEED, FIRST_SEED + SKETCHES))
+def test_no_engine_answers_wrong_in_sound_mode(seed, tmp_path):
+    rng = random.Random(seed)
+    sketch_path = tmp_path / "sketch.templ"
+    sketch_path.write_text(random_sketch(rng))
+    properties = random_specification(rng, sketch_path)
+    wrong = wrong_answers(sketch_path, properties, tmp_path, sound=True)
+    assert not wrong, f"{wrong}\n{properties}\n{sketch_path.read_text()}"

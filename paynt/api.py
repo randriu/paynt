@@ -39,11 +39,14 @@ def get_synthesizer(
     :param dtnest: for decision trees, use the dtnest synthesizer instead of plain AR
     :return: a synthesizer ready to .run()/.synthesize()/.evaluate()
     """
+    import paynt.specification.property
     import paynt.synthesizer.synthesizer
     import paynt.utils.error_handling
 
     feature_kind = colored_mdp_factory.feature_kind
     paynt.utils.error_handling.require_sketch_kind_for_conditional(task.specification, feature_kind)
+    sound = paynt.specification.property.Property.sound
+    paynt.utils.error_handling.require_sound_specification(task.specification, sound)
 
     if feature_kind == "pomdp_family":
         # a family-of-POMDPs sketch isn't run through a Synthesizer at all (see e.g.
@@ -59,6 +62,7 @@ def get_synthesizer(
 
         if dtnest:
             paynt.utils.error_handling.require_method_ar(method, "--dtnest")
+            paynt.utils.error_handling.require_unsound_mode(sound, "--dtnest", "it compares the values of trees without their bounds")
             return DtNest(colored_mdp_factory, task)
         return DtSynthesizer(colored_mdp_factory, task, method=method)
 
@@ -69,6 +73,7 @@ def get_synthesizer(
         paynt.utils.error_handling.require_shared_conditional_parameters(task, "--fsc-synthesis")
         if storm_control is not None:
             paynt.utils.error_handling.require_no_conditional(task.specification, "SAYNT (--storm-pomdp)", "use --fsc-synthesis without --storm-pomdp")
+            paynt.utils.error_handling.require_unsound_mode(sound, "SAYNT (--storm-pomdp)", "Storm's belief exploration gives no bounds that PAYNT reads")
             return paynt.pomdp.saynt.SayntSynthesizer(colored_mdp_factory, task, method, storm_control)
         return paynt.pomdp.PomdpSynthesizer(colored_mdp_factory, task, method)
 
@@ -86,6 +91,8 @@ def get_synthesizer(
 
     if feature_kind == "posmg" and fsc_synthesis:
         import paynt.pomdp
+
+        paynt.utils.error_handling.require_unsound_mode(sound, "stochastic games", "PAYNT's game model checker gives no bounds")
 
         return paynt.pomdp.posmg.PosmgSynthesizer(colored_mdp_factory, task, method)
 

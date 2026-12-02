@@ -93,7 +93,7 @@ def setup_logger(log_path: str | None = None) -> list[logging.Handler]:
     is_flag=True,
     default=False,
     panel="Synthesis",
-    help="do not cap value/policy iteration: never uses an unconverged model checking result, but a slowly converging solve may run indefinitely",
+    help="decide only by verdicts that Storm's bounds certify (up to floating-point rounding); designs they leave open are reported as undecided",
 )
 @click.option(
     "--conditional-algorithm",

@@ -87,6 +87,8 @@ class ColoredMdpTheory:
         # the checks that value iteration did not finish within the iteration cap and policy iteration decided (see _model_check)
         self.policy_iteration_checks = 0
         self._policy_iteration_environment: Any = None
+        # sound mode: the full assignments whose verdict the bounds leave open, left out undecided (see check)
+        self.undecided: dict[tuple[tuple[int, int], ...], paynt.parameter_space.parameter_space.ParameterSpace] = {}
 
     def check(self, fixed: dict[int, int], polarity: bool) -> TheoryResult | None:
         """:param fixed: {parameter_index: option} for every parameter currently decided in the partial
@@ -146,6 +148,13 @@ class ColoredMdpTheory:
             self.stat.iteration(sub_mdp)
 
         result = self._model_check(sub_mdp, polarity, eta.size > 1)
+        if result.sat is None and eta.size == 1:
+            # sound mode: the bounds leave the verdict of the design open, which no refinement decides; it is left out undecided, neither viable nor not
+            self.undecided[tuple(sorted(fixed.items()))] = eta
+            if polarity is False:
+                self.cache.insert_inconclusive(fixed, polarity, self.epoch)
+                return None
+            return TheoryResult(list(fixed), None)
         if not self._refutes(result, polarity, eta.size > 1):
             self.cache.insert_inconclusive(fixed, polarity, self.epoch)
             return None
@@ -157,10 +166,12 @@ class ColoredMdpTheory:
         self._explore(conflict_parameters)
 
         exact = eta.size == 1
-        self.cache.insert_refuted(fixed, polarity, conflict_parameters, self.epoch, result.value, exact)
+        # the value the region is sure to reach (in sound mode a bound, see PropertyResult.guaranteed_value)
+        value = result.guaranteed_value
+        self.cache.insert_refuted(fixed, polarity, conflict_parameters, self.epoch, value, exact)
         if polarity is False:
-            self._record_worst_case(fixed, result.value, exact)
-        return TheoryResult(conflict_parameters, result.value)
+            self._record_worst_case(fixed, value, exact)
+        return TheoryResult(conflict_parameters, value)
 
     def check_skipped(self, fixed: dict[int, int], polarity: bool, error: paynt.utils.error_handling.DeadlockedDesigns) -> TheoryResult | None:
         """Every design of the partial assignment leaves a state it reaches without a choice: none is viable, as each is skipped, so `viable(...)` is refuted
@@ -235,7 +246,7 @@ class ColoredMdpTheory:
 
     def _refutes(self, result: paynt.specification.property_result.PropertyResult, polarity: bool, several_designs: bool) -> bool:
         """Whether result refutes the literal of the given polarity: the best case violates the property, or the worst case satisfies it."""
-        if result.sat is polarity:
+        if result.sat is polarity or result.sat is None:
             return False
         # an infinite best case over several designs says nothing about them (see Property.best_case_is_unknown)
         return not (polarity and several_designs and self.prop.best_case_is_unknown(result.value))
@@ -247,11 +258,11 @@ class ColoredMdpTheory:
         A capped value can be off by orders of magnitude, so it must not refute on its own. A check that refutes nothing needs nothing more, nor does one
         whose lower bound shows the refutation: this keeps policy iteration, which is expensive, to the checks that need it. A refutation of `not viable` in
         a robust search also keeps its value as a bound on the worst case (see _record_worst_case), which a capped value is not, so policy iteration decides
-        it. AR, CEGIS and Hybrid have no such fallback.
+        it. AR, CEGIS and Hybrid have no such fallback. In sound mode, a verdict the bounds leave open is undecided instead, and refuses nothing.
         """
         alt = polarity is False
         result = sub_mdp.model_check_property(self.prop, alt=alt)
-        if not result.bounds.stopped_by_cap or not self._refutes(result, polarity, several_designs):
+        if self.prop.sound or not result.bounds.stopped_by_cap or not self._refutes(result, polarity, several_designs):
             return result
         if result.sat_uncertainty is None and not (alt and self.policy_parameters is not None):
             return result

@@ -39,14 +39,15 @@ class SynthesizerARDt(paynt.synthesizer.synthesizer_ar.SynthesizerAR):
         assignment = node.parameter_space.assume_options_copy(parameter_selection)
         dtmc = self.colored_mdp.build_assignment(assignment)
         res = dtmc.check_specification(spec)
-        if not res.constraints_result.sat:
+        # sound mode: an undecided verdict (None) is no success; harmonization only tries to speed up the search
+        accepting, assignment_value = res.accepting_dtmc(spec)
+        if res.constraints_result.sat is not True:
             return
         if not spec.has_optimality:
             node.analysis_result.improving_assignment = assignment
             node.analysis_result.can_improve = False
             return
-        assignment_value = res.optimality_result.value
-        if spec.optimality.improves_optimum(assignment_value):
+        if accepting:
             # logger.info(f"harmonization achieved value {res.optimality_result.value}")
             self.num_harmonization_succeeded += 1
             node.analysis_result.improving_assignment = assignment

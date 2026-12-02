@@ -96,6 +96,11 @@ Options for conditional reachability properties ``P [F target || F condition]`` 
 - ``--conditional-parameters [shared|per-phase]``: by default every design sets the parameters once; with ``per-phase``, the parameters may be set anew once the condition is reached (copies ``<name>@condition``) and once the target is reached first (copies ``<name>@target``), not with ``--fsc-synthesis`` [default: ``shared``]
 - ``--conditional-algorithm [default|restart|bisection|bisection-advanced|bisection-pt|bisection-advanced-pt]``: Storm's algorithm for them [default: ``default``]
 
+Options for model checking:
+- ``--precision FLOAT``: the precision of model checking MDPs (and conditional properties) [default: 1e-4]
+- ``--dtmc-precision FLOAT``: the precision of model checking Markov chains [default: 1e-6]
+- ``--sound``: decides only by verdicts that Storm's bounds on the model checking results certify, sound up to floating-point rounding: Markov chains are solved directly, a check that the iteration cap stops is refined instead of trusted, and designs that the bounds leave open are reported as undecided (without a design, the answer is then unknown). An optimum is certified within the precision. Supported by AR, one-by-one, SMPMC, policy trees and decision trees; conditional properties are trusted to the precision, with a warning; not supported by CEGIS, hybrid, ``--dtnest``, SAYNT, games and discounted rewards
+
 Other options:
 - ``--help``: shows the help message of the PAYNT and aborts
 - ``--export [jani|drn|pomdp]``: exports the model to *.drn/*.pomdp and aborts

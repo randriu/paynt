@@ -16,20 +16,29 @@ class TestConstructSpecification:
 
 
 class TestSoundMode:
-    """--sound: Property.initialize must not cap minmax iterations, since a capped solve that doesn't converge
-    returns an unconverged value that pruning would then trust."""
+    """--sound keeps the iteration cap (a check it stops is detected), and makes Storm pick methods that give bounds, Markov chains solved directly."""
 
-    def _minmax_iterations(self, monkeypatch, sound):
+    def _solver(self, monkeypatch, sound):
         monkeypatch.setattr(paynt.specification.property.Property, "sound", sound)
         paynt.specification.property.Property.initialize()
-        return paynt.specification.property.Property.environment.solver().min_max().maximal_number_of_iterations
+        return paynt.specification.property.Property.environment.solver()
+
+    @pytest.fixture(autouse=True)
+    def default_environment_afterwards(self):
+        yield
+        paynt.specification.property.Property.sound = False
+        paynt.specification.property.Property.initialize()
 
     def test_default_caps_minmax_iterations(self, monkeypatch):
-        assert self._minmax_iterations(monkeypatch, sound=False) == paynt.specification.property.Property.max_minmax_iterations
+        assert self._solver(monkeypatch, sound=False).min_max().maximal_number_of_iterations == paynt.specification.property.Property.max_minmax_iterations
 
-    def test_sound_applies_no_cap(self, monkeypatch):
-        uncapped = stormpy.Environment().solver().min_max().maximal_number_of_iterations
-        assert self._minmax_iterations(monkeypatch, sound=True) == uncapped
+    def test_sound_keeps_the_cap(self, monkeypatch):
+        assert self._solver(monkeypatch, sound=True).min_max().maximal_number_of_iterations == paynt.specification.property.Property.max_minmax_iterations
+
+    def test_sound_forces_soundness_and_solves_markov_chains_directly(self, monkeypatch):
+        solver = self._solver(monkeypatch, sound=True)
+        assert solver.force_soundness
+        assert solver.get_linear_equation_solver_type() == stormpy.environments.EquationSolverType.EIGEN
 
     def test_load_sketch_sets_sound(self, monkeypatch):
         import paynt.parser.sketch

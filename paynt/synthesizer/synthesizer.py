@@ -7,6 +7,7 @@ import paynt.colored_mdp
 import paynt.task
 import paynt.result
 import paynt.parameter_space.parameter_space
+import paynt.specification.property
 import paynt.synthesizer.statistic
 import paynt.synthesizer.search_node
 import paynt.utils.error_handling
@@ -44,6 +45,13 @@ class Synthesizer:
 
         if method in ("ar", "hybrid"):
             paynt.utils.error_handling.require_pair_list_coloring(colored_mdp.coloring, f"method {method!r}", "use --method onebyone, cegis or smpmc")
+        sound = paynt.specification.property.Property.sound
+        if method in ("cegis", "hybrid"):
+            paynt.utils.error_handling.require_unsound_mode(
+                sound, f"method {method!r} yet", "its counterexamples are built from values without their bounds", "use --method ar, onebyone or smpmc"
+            )
+        if colored_mdp.feature_kind == "posmg":
+            paynt.utils.error_handling.require_unsound_mode(sound, "stochastic games", "PAYNT's game model checker gives no bounds")
         paynt.utils.error_handling.require_sketch_kind_for_conditional(task.specification, colored_mdp.feature_kind)
 
         if method == "onebyone":
@@ -68,6 +76,8 @@ class Synthesizer:
         self.explored: int | None = None
         self.best_assignment: paynt.parameter_space.parameter_space.ParameterSpace | None = None
         self.best_assignment_value: Any = None
+        # sound mode: the designs whose verdict Storm's bounds leave open and no refinement can decide, see record_undecided
+        self.undecided: list[paynt.parameter_space.parameter_space.ParameterSpace] = []
 
     @property
     def method_name(self) -> str:
@@ -103,6 +113,11 @@ class Synthesizer:
     def explore(self, parameter_space: paynt.parameter_space.parameter_space.ParameterSpace) -> None:
         assert self.explored is not None
         self.explored += parameter_space.size
+
+    def record_undecided(self, parameter_space: paynt.parameter_space.parameter_space.ParameterSpace) -> None:
+        """Sound mode: the designs of parameter_space are left out undecided, neither accepted nor ruled out (see Property.sound)."""
+        logger.debug(f"undecided: {parameter_space}")
+        self.undecided.append(parameter_space)
 
     def _reset_best_assignment(self) -> None:
         """Shared by synthesize() (when not keep_optimum) and run() (which always resets, but only after capturing best_assignment/best_assignment_value into
@@ -142,6 +157,7 @@ class Synthesizer:
 
         self.stat = paynt.synthesizer.statistic.Statistic(self)
         self.explored = 0
+        self.undecided = []
         logger.info(f"evaluation initiated, design space: {parameter_space.size}")
         self.stat.start(parameter_space)
         evaluations = self.evaluate_all(parameter_space, prop, keep_value_only)
@@ -185,6 +201,7 @@ class Synthesizer:
             node.constraint_indices = list(range(len(self.task.specification.constraints)))
 
         self.set_optimality_threshold(optimum_threshold)
+        self.undecided = []
         self.synthesis_timer = paynt.utils.timer.Timer(timeout)
         self.synthesis_timer.start()
         self.stat = paynt.synthesizer.statistic.Statistic(self)
@@ -224,4 +241,6 @@ class Synthesizer:
         if assignment is not None and assignment.size == 1:
             selected_choices = self.colored_mdp.selected_choices(assignment, self.task.specification)
         self._reset_best_assignment()
-        return paynt.result.Result(success=assignment is not None, value=value, assignment=assignment, selected_choices=selected_choices)
+        return paynt.result.Result(
+            success=assignment is not None, value=value, assignment=assignment, selected_choices=selected_choices, undecided=list(self.undecided)
+        )

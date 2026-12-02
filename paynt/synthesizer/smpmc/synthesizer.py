@@ -136,13 +136,18 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
                 self.best_assignment = assignment
                 break
 
+            improves: bool | None
             if self.forall_parameters:
                 value, exact = self._worst_case_of(theory, assignment, policy_parameters, optimality)
+                improves = optimality.improves_optimum(value)
             else:
-                value, exact = self._value_of(assignment), True
+                result = self.colored_mdp.build_assignment(assignment).model_check_property(self.prop)
+                value, exact, improves = result.guaranteed_value, True, result.improves_optimum
+                if improves is None:
+                    # sound mode: the bounds leave open whether it improves the optimum
+                    self.record_undecided(assignment)
             # Record the witness as the new optimum if it beats the threshold, and exclude it from Z3's search if its value is final (`exact`).
             # A robust witness's value may be just a bound on its worst case, so it can still turn out better: do not exclude it then.
-            improves = optimality.improves_optimum(value)
             # new optimum: record it and tighten the threshold
             if improves:
                 self.best_assignment = assignment
@@ -162,6 +167,8 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
                 # otherwise just add the new exclusion to the current solver
                 solver.add(exclusions[-1])
 
+        for parameter_space in theory.undecided.values():
+            self.record_undecided(parameter_space)
         if theory.policy_iteration_checks:
             logger.info(f"policy iteration decided {theory.policy_iteration_checks} of {theory.mc_calls} checks: value iteration stopped at the iteration cap")
         self.explored = node.parameter_space.size
@@ -210,10 +217,7 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
             value=result.value,
             assignment=result.assignment,
             selected_choices=result.selected_choices,
+            undecided=result.undecided,
             robust_assignment=self.robust_assignment,
             robust_verified=robust_verified,
         )
-
-    def _value_of(self, assignment: paynt.parameter_space.parameter_space.ParameterSpace) -> Any:
-        model = self.colored_mdp.build_assignment(assignment)
-        return model.model_check_property(self.prop).value
