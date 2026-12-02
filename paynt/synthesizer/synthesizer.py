@@ -46,10 +46,6 @@ class Synthesizer:
         if method in ("ar", "hybrid"):
             paynt.utils.error_handling.require_pair_list_coloring(colored_mdp.coloring, f"method {method!r}", "use --method onebyone, cegis or smpmc")
         sound = paynt.specification.property.Property.sound
-        if method in ("cegis", "hybrid"):
-            paynt.utils.error_handling.require_unsound_mode(
-                sound, f"method {method!r} yet", "its counterexamples are built from values without their bounds", "use --method ar, onebyone or smpmc"
-            )
         if colored_mdp.feature_kind == "posmg":
             paynt.utils.error_handling.require_unsound_mode(sound, "stochastic games", "PAYNT's game model checker gives no bounds")
         paynt.utils.error_handling.require_sketch_kind_for_conditional(task.specification, colored_mdp.feature_kind)
@@ -116,6 +112,9 @@ class Synthesizer:
 
     def record_undecided(self, parameter_space: paynt.parameter_space.parameter_space.ParameterSpace) -> None:
         """Sound mode: the designs of parameter_space are left out undecided, neither accepted nor ruled out (see Property.sound)."""
+        if any(parameter_space.is_subspace_of(known) for known in self.undecided):
+            # Hybrid's AR may check again the designs its CEGIS has recorded
+            return
         logger.debug(f"undecided: {parameter_space}")
         self.undecided.append(parameter_space)
 

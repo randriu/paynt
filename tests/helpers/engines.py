@@ -11,8 +11,6 @@ from tests.helpers.models import general_colored_mdp
 from tests.helpers.reference import Reference
 
 ENGINES = ["onebyone", "ar", "cegis", "hybrid", "smpmc", "onebyone, general", "cegis, general", "smpmc, general"]
-# the engines of sound mode (--sound), which refuses CEGIS and hybrid
-SOUND_ENGINES = ["onebyone", "ar", "smpmc", "onebyone, general", "smpmc, general"]
 # the default model checking precision
 PRECISION = 1e-4
 
@@ -85,11 +83,10 @@ def wrong_answers(sketch_path, properties, directory, relative_error=0, sound=Fa
     """The engines that answer wrong, with what they do wrong.
 
     :param directory: where to write the properties file
-    :param sound: run the engines of sound mode, in sound mode
+    :param sound: run them in sound mode
     """
     reference = Reference(sketch_path, properties)
     props_path = directory / "case.props"
     props_path.write_text("\n".join(properties) + "\n")
-    engines = SOUND_ENGINES if sound else ENGINES
-    wrong = {engine: answer(engine, str(sketch_path), str(props_path), reference, relative_error, sound) for engine in engines}
+    wrong = {engine: answer(engine, str(sketch_path), str(props_path), reference, relative_error, sound) for engine in ENGINES}
     return {engine: problem for engine, problem in wrong.items() if problem is not None}

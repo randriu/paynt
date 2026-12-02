@@ -53,6 +53,10 @@ class ParameterSpace:
     def parameter_set_options(self, parameter: int, options: list[int]) -> None:
         self.native.holeSetOptions(parameter, options)
 
+    def is_subspace_of(self, other: ParameterSpace) -> bool:
+        """Whether every design of this space is one of other's."""
+        return all(set(self.parameter_options(parameter)) <= set(other.parameter_options(parameter)) for parameter in range(self.num_parameters))
+
     @property
     def size(self) -> int:
         return math.prod([self.native.holeNumOptions(parameter) for parameter in range(self.num_parameters)])
