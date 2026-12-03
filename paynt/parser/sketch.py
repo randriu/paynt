@@ -17,6 +17,7 @@ import paynt.pomdp.posmg
 import paynt.pomdp.posmg.task
 import paynt.specification.property
 import paynt.task
+import paynt.utils.error_handling
 
 from paynt.dt import DtColoredMdpFactory
 import paynt.dt.dtnest.task
@@ -56,7 +57,9 @@ class Sketch:
         use_exact: bool = False,
         task_kwargs: dict[str, Any] | None = None,
         sound: bool = False,
+        certify: bool = False,
         conditional_algorithm: str = "default",
+        dtmc_precision: float = 1e-6,
     ) -> tuple[Any, paynt.task.SynthesisTask]:
 
         # this function's real types are heavily branch-dependent (which of the PRISM/DRN/Cassandra parsers
@@ -72,7 +75,9 @@ class Sketch:
         obs_evaluator: Any = None
 
         paynt.specification.property.Property.model_checking_precision = precision
-        paynt.specification.property.Property.sound = sound
+        paynt.specification.property.Property.dtmc_precision = dtmc_precision
+        paynt.specification.property.Property.sound = sound or certify
+        paynt.specification.property.Property.certify = certify
         paynt.specification.property.Property.conditional_algorithm = conditional_algorithm
 
         # check path
@@ -166,6 +171,7 @@ class Sketch:
         logger.debug(f"constructed explicit model having {explicit_model.nr_states} states and {explicit_model.nr_choices} choices")
 
         specification.transform_until_to_eventually(explicit_model)
+        paynt.utils.error_handling.require_certifiable_rewards(specification, explicit_model, certify)
         logger.info(f"found the following specification {specification}")
 
         if export is not None:

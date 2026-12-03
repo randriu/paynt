@@ -5,11 +5,12 @@ Feature-specific results subclass this to add their own fields -- e.g. paynt.dt.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import paynt.parameter_space.parameter_space
+    import paynt.specification.bounds
 
 
 @dataclass
@@ -21,3 +22,11 @@ class Result:
     assignment: paynt.parameter_space.parameter_space.ParameterSpace | None = None
     # the choices of the underlying MDP the solution stands for, as a mask (a stormpy BitVector), or None if there is no assignment
     selected_choices: Any = None
+    # sound mode (--sound): the designs left undecided, as parameter spaces; without an assignment, the answer is unknown if there are any
+    undecided: list[paynt.parameter_space.parameter_space.ParameterSpace] = field(default_factory=list)
+    # what stopped the search before it finished (e.g. "the time limit"), None if it finished: then a failure means unknown rather than infeasible, and value
+    # is the best found so far, not proven optimal
+    stopped_by: str | None = None
+    # when the search stopped early and there is an objective: the bounds known on the optimum, None where unknown (as exact as model checking: sound only in
+    # sound mode)
+    optimum_bounds: paynt.specification.bounds.Bounds | None = None

@@ -12,8 +12,13 @@ from collections.abc import Generator, Sequence
 from typing import TYPE_CHECKING, Any
 
 import stormpy
+import payntbind
 
 import paynt.utils.coloring
+
+import logging
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     import paynt.colored_mdp
@@ -336,6 +341,60 @@ def require_method_ar(method: str, what: str) -> None:
     """Raise ValueError unless method is "ar", for what (a noun phrase, e.g. "--dtnest") that always searches with AR over ColoringSmt."""
     if method != "ar":
         raise ValueError(f"{what} does not support method {method!r}: it always uses AR over ColoringSmt, use method 'ar'")
+
+
+def require_unsound_mode(sound: bool, what: str, reason: str, alternative: str | None = None) -> None:
+    """Raise NotImplementedError in sound mode (--sound) for what (a noun phrase), whose verdicts it cannot certify for the given reason."""
+    if sound:
+        message = f"--sound does not support {what}: {reason}"
+        raise NotImplementedError(message if alternative is None else f"{message}; {alternative}")
+
+
+def require_sound_specification(specification: paynt.specification.property.Specification, sound: bool, certify: bool = False) -> None:
+    """In sound mode, raise NotImplementedError for a discounted reward, which Storm gives no bounds, and warn that conditional values are trusted to the
+    precision (see paynt.utils.conditional.bounds_of).
+
+    With --certify, raise it for every property that Storm gives no certificate.
+    """
+    if certify:
+        uncertifiable = [str(prop).strip() for prop in specification.all_properties() if not payntbind.synthesis.is_certifiable(prop.formula)]
+        if uncertifiable:
+            raise NotImplementedError(
+                f"--certify does not support {'; '.join(uncertifiable)}: Storm gives certificates only for unbounded reachability probabilities and "
+                "expected rewards until reaching a target"
+            )
+    if not sound:
+        return
+    discounted_kinds = (stormpy.logic.DiscountedCumulativeRewardFormula, stormpy.logic.DiscountedTotalRewardFormula)
+    discounted = [str(prop).strip() for prop in specification.all_properties() if isinstance(prop.formula.subformula, discounted_kinds)]
+    if discounted:
+        raise NotImplementedError(f"--sound does not support discounted rewards such as {'; '.join(discounted)}: Storm gives their values no bounds")
+    conditionals = [str(prop).strip() for prop in specification.all_properties() if prop.is_conditional]
+    if conditionals:
+        logger.warning(
+            f"--sound: Storm gives conditional values such as {'; '.join(conditionals)} no bounds, so they are trusted to the model checking precision"
+        )
+
+
+def require_certifiable_rewards(specification: paynt.specification.property.Specification, model: Any, certify: bool) -> None:
+    """With --certify, raise NotImplementedError for an expected reward whose reward model has a negative reward: Storm gives it no certificate."""
+    if not certify:
+        return
+    negative = []
+    for prop in specification.all_properties():
+        if not prop.reward:
+            continue
+        # an unnamed reward operator refers to the only reward model
+        names = [prop.formula.reward_name] if prop.formula.has_reward_model_name() else list(model.reward_models.keys())
+        for name in names:
+            reward_model = model.reward_models[name]
+            vectors = [reward_model.state_rewards] if reward_model.has_state_rewards else []
+            vectors += [reward_model.state_action_rewards] if reward_model.has_state_action_rewards else []
+            if any(reward < 0 for vector in vectors for reward in vector):
+                negative.append(str(prop).strip())
+                break
+    if negative:
+        raise NotImplementedError(f"--certify does not support negative rewards, as in {'; '.join(negative)}: Storm gives them no certificates")
 
 
 def _identifiers(expression: Any) -> set[str]:

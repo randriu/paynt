@@ -36,6 +36,9 @@ class SynthesizerOneByOne(paynt.synthesizer.synthesizer.Synthesizer):
             self.explore(assignment)
 
             accepting, improving_value = result.accepting_dtmc(self.task.specification)
+            if accepting is None:
+                # sound mode: the bounds leave its verdict open
+                self.record_undecided(assignment)
             if accepting:
                 self.best_assignment = assignment
             if improving_value is not None:
@@ -64,6 +67,9 @@ class SynthesizerOneByOne(paynt.synthesizer.synthesizer.Synthesizer):
                 continue
             self.stat.iteration(model)
             result = model.model_check_property(prop)
+            if result.sat is None:
+                # sound mode: the bounds leave its verdict open
+                self.record_undecided(assignment)
             if keep_value_only:
                 evaluation: Any = result.value
             else:
@@ -86,7 +92,9 @@ class SynthesizerOneByOne(paynt.synthesizer.synthesizer.Synthesizer):
         for evaluation in evaluations:
             parameter_space = evaluation.parameter_space
             policy = evaluation.policy
-            if not evaluation.sat:
+            if evaluation.sat is None:
+                policy = "UNDECIDED"
+            elif not evaluation.sat:
                 policy = "UNSAT"
             elif policy is None:
                 policy = "SAT"

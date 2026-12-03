@@ -14,6 +14,7 @@ from click.testing import CliRunner
 import paynt
 import paynt.cli
 import paynt.parser.sketch
+import paynt.specification.property
 import paynt.utils.timer
 from paynt.examples import paynt_models_dir
 
@@ -129,3 +130,15 @@ def test_conditional_parameters_per_phase_give_a_copy_of_x_for_after_the_conditi
     run_paynt("tests/conditional", "--conditional-parameters", "per-phase", "--conditional-algorithm", "restart")
     assert "optimum: 1.0" in caplog.text
     assert "x=0, x@condition=1" in caplog.messages
+
+
+def test_a_run_reports_the_checks_stopped_by_the_iteration_cap(run_paynt, caplog):
+    caplog.set_level("INFO")
+    cap = paynt.specification.property.Property.max_minmax_iterations
+    paynt.specification.property.Property.max_minmax_iterations = 1
+    try:
+        run_paynt("tests/time-energy", "--props", "optimality.props", "--method", "ar")
+    finally:
+        paynt.specification.property.Property.max_minmax_iterations = cap
+        paynt.specification.property.Property.initialize()
+    assert re.search(r"MDP checks stopped at the iteration cap \(1 iterations\) before converging: \d+ of \d+", caplog.text)

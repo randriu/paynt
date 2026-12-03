@@ -27,8 +27,13 @@ def refuses(engine, reference):
     return method == "smpmc" and len(reference.properties) > 1
 
 
-def wrong_answer(reference, result, relative_error=0):
-    """What is wrong with the result, in a few words, or None if it is right."""
+def wrong_answer(reference, result, relative_error=0, sound=False):
+    """What is wrong with the result, in a few words, or None if it is right.
+
+    In sound mode, no answer when designs are left undecided is right too, and the optimum may be missed then.
+    """
+    if sound and result.undecided and not result.success:
+        return None
     if not reference.feasible:
         return None if not result.success else f"finds {result.assignment}"
     if not result.success:
@@ -38,22 +43,30 @@ def wrong_answer(reference, result, relative_error=0):
         return f"finds {result.assignment}, which has a deadlock"
     if not reference.admissible(design):
         return f"finds {design}, which is not admissible"
-    if reference.optimum is None:
+    if reference.optimum is None or (sound and result.undecided):
         return None
     value, optimum = float(design.values[reference.objective]), float(reference.optimum)
-    if not close(result.value, value):
+    maximizing = reference.properties[reference.objective].maximizing
+    if sound:
+        # the value the design is sure to reach (see PropertyResult.guaranteed_value): not better than its value, and at most the precision worse
+        shortfall = value - result.value if maximizing else result.value - value
+        if not -1e-9 * max(1, abs(value)) <= shortfall <= 2 * PRECISION * max(1, abs(value)):
+            return f"reports {result.value:.6g} for {design}, whose value is {value:.6g}"
+    elif not close(result.value, value):
         return f"reports {result.value:.6g} for {design}, whose value is {value:.6g}"
-    if reference.properties[reference.objective].maximizing:
-        good_enough = value * (1 + relative_error) >= optimum - PRECISION
+    # sound mode certifies the optimum within the width of converged bounds, see Property.above_model_checking_precision
+    margin = 2 * PRECISION * max(1, abs(optimum)) if sound else PRECISION
+    if maximizing:
+        good_enough = value * (1 + relative_error) >= optimum - margin
     else:
-        good_enough = value * (1 - relative_error) <= optimum + PRECISION
+        good_enough = value * (1 - relative_error) <= optimum + margin
     return None if good_enough else f"finds {design} with {value:.6g}, the optimum is {optimum:.6g}"
 
 
-def answer(engine, sketch_path, props_path, reference, relative_error=0):
+def answer(engine, sketch_path, props_path, reference, relative_error=0, sound=False):
     """None if the engine answers right or refuses as it should, else what it does wrong."""
     method, _, coloring = engine.partition(", ")
-    factory, task = paynt.parser.sketch.Sketch.load_sketch(sketch_path, props_path, relative_error=relative_error)
+    factory, task = paynt.parser.sketch.Sketch.load_sketch(sketch_path, props_path, relative_error=relative_error, sound=sound)
     colored_mdp = factory.build()
     if coloring == "general":
         colored_mdp = general_colored_mdp(colored_mdp)
@@ -65,15 +78,17 @@ def answer(engine, sketch_path, props_path, reference, relative_error=0):
         return f"raises {type(error).__name__}: {str(error).splitlines()[0]}"
     if refuses(engine, reference):
         return "does not refuse"
-    return wrong_answer(reference, result, relative_error)
+    return wrong_answer(reference, result, relative_error, sound)
 
 
-def wrong_answers(sketch_path, properties, directory, relative_error=0):
+def wrong_answers(sketch_path, properties, directory, relative_error=0, sound=False):
     """The engines that answer wrong, with what they do wrong.
 
     :param directory: where to write the properties file
+    :param sound: run them in sound mode
     """
     reference = Reference(sketch_path, properties)
     props_path = directory / "case.props"
     props_path.write_text("\n".join(properties) + "\n")
-    return {engine: problem for engine in ENGINES if (problem := answer(engine, str(sketch_path), str(props_path), reference, relative_error)) is not None}
+    wrong = {engine: answer(engine, str(sketch_path), str(props_path), reference, relative_error, sound) for engine in ENGINES}
+    return {engine: problem for engine, problem in wrong.items() if problem is not None}

@@ -109,10 +109,12 @@ class PolicyTreeNode(paynt.synthesizer.search_node.SearchNode):
 
         self.sat: bool | None = None
         self.policy_index: int | None = None
+        # sound mode: a leaf of members whose verdict the bounds leave open (see Property.sound)
+        self.undecided = False
 
     @property
     def is_leaf(self) -> bool:
-        return self.sat is not None
+        return self.sat is not None or self.undecided
 
     def num_nodes(self) -> int:
         num = 1
@@ -145,6 +147,8 @@ class PolicyTreeNode(paynt.synthesizer.search_node.SearchNode):
             self.child_nodes.append(child_node)
 
     def double_check(self, colored_mdp: paynt.colored_mdp.ColoredMdp, prop: Property, policies: list[Policy | None]) -> None:
+        if self.undecided:
+            return
         assert self.sat is not None
         self.mdp, self.selected_choices = colored_mdp.build(self.parameter_space)
         if self.sat is False:
@@ -175,6 +179,7 @@ class PolicyTreeNode(paynt.synthesizer.search_node.SearchNode):
         # a single child remains, can be merged into parent
         child_node = self.child_nodes[0]
         self.sat = child_node.sat
+        self.undecided = child_node.undecided
         self.policy_index = child_node.policy_index
         self.splitter = None
         self.suboptions = []
@@ -303,6 +308,8 @@ class PolicyTreeNode(paynt.synthesizer.search_node.SearchNode):
         elif self.sat is True:
             # node_label = "✓"
             node_label = f"p{self.policy_index}"
+        elif self.undecided:
+            node_label = "?"
         graphviz_tree.node(self.node_id, label=node_label, shape="ellipse", width="0.15", height="0.15")
         # enumerating in reverse to print policies in ascending order, from left to right
         for child in reversed(self.child_nodes):
@@ -390,12 +397,14 @@ class PolicyTree:
             if node.sat:
                 members_satisfied += node.parameter_space.size
         satisfied_percentage = round(members_satisfied / members_total * 100, 0)
-        members_unsatisfied = members_total - members_satisfied
+        undecided_leaves = [node for node in leaves if node.undecided]
+        members_undecided = sum(node.parameter_space.size for node in undecided_leaves)
+        members_unsatisfied = members_total - members_satisfied - members_undecided
 
         num_nodes = len(self.collect_all())
         num_leaves = len(leaves)
         num_leaves_solvable = len(self.collect_sat())
-        num_leaves_unsolvable = num_leaves - num_leaves_solvable
+        num_leaves_unsolvable = num_leaves - num_leaves_solvable - len(undecided_leaves)
         leaf_solvable_avg: float | str
         leaf_unsolvable_avg: float | str
         if num_leaves_solvable > 0:
@@ -419,6 +428,8 @@ class PolicyTree:
         logger.info(f"\t  solvable leaves: {num_leaves_solvable} (avg.size: {leaf_solvable_avg})")
         logger.info(f"\tunsolvable leaves: {num_leaves_unsolvable} (avg.size: {leaf_unsolvable_avg})")
         logger.info(f"\t singleton leaves: {num_leaves_singleton}")
+        if undecided_leaves:
+            logger.info(f"\t undecided leaves: {len(undecided_leaves)} ({members_undecided} members, sound model checking could not decide them)")
 
         logger.info("--------------------")
 

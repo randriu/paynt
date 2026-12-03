@@ -12,6 +12,7 @@ import stormpy
 
 import paynt.colored_mdp
 import paynt.parameter_space.parameter_space
+import paynt.specification.bounds
 import paynt.specification.property
 import paynt.specification.property_result
 import paynt.synthesizer.smpmc.cache
@@ -21,15 +22,6 @@ import paynt.utils.error_handling
 import logging
 
 logger = logging.getLogger(__name__)
-
-#: relative error between the value-iteration and the policy-iteration value above which value iteration counts as not converged. A capped, non-converged result
-#: is off by orders of magnitude, so the threshold can be generous.
-# TODO once Storm has a new release we should be able to check for convergence
-_REWARD_CONVERGENCE_RELATIVE_TOLERANCE = 0.01
-
-#: sub-MDP size (in states) from which the policy-iteration cross-check is skipped: one call is too expensive on a very large sub-MDP whatever the iteration
-#: cap, as the cost is in setting up the sparse system. A coarse heuristic.
-_PI_VERIFICATION_MAX_STATES = 50_000
 
 
 @dataclass
@@ -92,14 +84,11 @@ class ColoredMdpTheory:
 
         self.first_full_assignment_checked = False
 
-        # Reward properties only (see _model_check): PAYNT's default environment caps value iteration (Property.max_minmax_iterations), and on some models one
-        # direction of a reward property converges so slowly that the capped result is off by orders of magnitude, which would make a refutation unsound. So
-        # each direction is checked once, lazily, against policy iteration, and the method that works is used from then on. This is local to SMPMC: AR, CEGIS
-        # and Hybrid only use such values for pruning and re-verify what they report as a concrete DTMC.
-        self._reward_pi_environment: Any = None
-        self._reward_convergence_verified: dict[bool, bool] = {}
-        self._reward_use_policy_iteration: dict[bool, bool] = {}
-        self._reward_verification_skip_warned: dict[bool, bool] = {}
+        # the checks that value iteration did not finish within the iteration cap and policy iteration decided (see _model_check)
+        self.policy_iteration_checks = 0
+        self._policy_iteration_environment: Any = None
+        # sound mode: the full assignments whose verdict the bounds leave open, left out undecided (see check)
+        self.undecided: dict[tuple[tuple[int, int], ...], paynt.parameter_space.parameter_space.ParameterSpace] = {}
 
     def check(self, fixed: dict[int, int], polarity: bool) -> TheoryResult | None:
         """:param fixed: {parameter_index: option} for every parameter currently decided in the partial
@@ -158,10 +147,15 @@ class ColoredMdpTheory:
         if self.stat is not None:
             self.stat.iteration(sub_mdp)
 
-        result = self._model_check(sub_mdp, alt=(polarity is False))
-
-        # an infinite best case over several designs says nothing about them (see Property.best_case_is_unknown)
-        if result.sat is polarity or (polarity and eta.size > 1 and self.prop.best_case_is_unknown(result.value)):
+        result = self._model_check(sub_mdp, polarity, eta.size > 1)
+        if result.sat is None and eta.size == 1:
+            # sound mode: the bounds leave the verdict of the design open, which no refinement decides; it is left out undecided, neither viable nor not
+            self.undecided[tuple(sorted(fixed.items()))] = eta
+            if polarity is False:
+                self.cache.insert_inconclusive(fixed, polarity, self.epoch)
+                return None
+            return TheoryResult(list(fixed), None)
+        if not self._refutes(result, polarity, eta.size > 1):
             self.cache.insert_inconclusive(fixed, polarity, self.epoch)
             return None
 
@@ -172,10 +166,12 @@ class ColoredMdpTheory:
         self._explore(conflict_parameters)
 
         exact = eta.size == 1
-        self.cache.insert_refuted(fixed, polarity, conflict_parameters, self.epoch, result.value, exact)
+        # the value the region is sure to reach (in sound mode a bound, see PropertyResult.guaranteed_value)
+        value = result.guaranteed_value
+        self.cache.insert_refuted(fixed, polarity, conflict_parameters, self.epoch, value, exact)
         if polarity is False:
-            self._record_worst_case(fixed, result.value, exact)
-        return TheoryResult(conflict_parameters, result.value)
+            self._record_worst_case(fixed, value, exact)
+        return TheoryResult(conflict_parameters, value)
 
     def check_skipped(self, fixed: dict[int, int], polarity: bool, error: paynt.utils.error_handling.DeadlockedDesigns) -> TheoryResult | None:
         """Every design of the partial assignment leaves a state it reaches without a choice: none is viable, as each is skipped, so `viable(...)` is refuted
@@ -248,62 +244,44 @@ class ColoredMdpTheory:
             return None
         return self._worst_case.get(key)
 
-    def _model_check(self, sub_mdp: Any, alt: bool) -> paynt.specification.property_result.PropertyResult:
-        """Like sub_mdp.model_check_property(self.prop, alt=alt), but for reward properties verifies (once per direction) that PAYNT's default capped value-
-        iteration environment actually converged, falling back to policy iteration for this direction's remaining queries if it didn't.
+    def _refutes(self, result: paynt.specification.property_result.PropertyResult, polarity: bool, several_designs: bool) -> bool:
+        """Whether result refutes the literal of the given polarity: the best case violates the property, or the worst case satisfies it."""
+        if result.sat is polarity or result.sat is None:
+            return False
+        # an infinite best case over several designs says nothing about them (see Property.best_case_is_unknown)
+        return not (polarity and several_designs and self.prop.best_case_is_unknown(result.value))
 
-        TODO check if this is needed once new Storm is released with a convergence check for capped value iteration.
+    def _model_check(self, sub_mdp: Any, polarity: bool, several_designs: bool) -> paynt.specification.property_result.PropertyResult:
+        """The check of the literal of the given polarity on sub_mdp, by policy iteration where value iteration stops at the iteration cap
+        (Property.max_minmax_iterations) and the refutation its value gives is not certified by the bound it has.
+
+        A capped value can be off by orders of magnitude, so it must not refute on its own. A check that refutes nothing needs nothing more, nor does one
+        whose lower bound shows the refutation: this keeps policy iteration, which is expensive, to the checks that need it. A refutation of `not viable` in
+        a robust search also keeps its value as a bound on the worst case (see _record_worst_case), which a capped value is not, so policy iteration decides
+        it. AR, CEGIS and Hybrid have no such fallback. In sound mode, a verdict the bounds leave open is undecided instead, and refuses nothing.
         """
-        if not self.prop.reward:
-            return sub_mdp.model_check_property(self.prop, alt=alt)
+        alt = polarity is False
+        result = sub_mdp.model_check_property(self.prop, alt=alt)
+        if self.prop.sound or not result.bounds.stopped_by_cap or not self._refutes(result, polarity, several_designs):
+            return result
+        if result.sat_uncertainty is None and not (alt and self.policy_parameters is not None):
+            return result
 
-        if self._reward_use_policy_iteration.get(alt, False):
-            return self._model_check_with_environment(sub_mdp, alt, self._pi_environment())
-
-        vi_result = sub_mdp.model_check_property(self.prop, alt=alt)
-        if self._reward_convergence_verified.get(alt, False):
-            return vi_result
-
-        if sub_mdp.model.nr_states >= _PI_VERIFICATION_MAX_STATES:
-            # See _PI_VERIFICATION_MAX_STATES: one policy-iteration call is too expensive on a sub-MDP this large, so trust value iteration for this query.
-            # _reward_convergence_verified[alt] stays unset: a later query in this direction can land on a much smaller sub-MDP (a full assignment does, via
-            # build_assignment()'s DTMC), where the check is cheap and worth doing.
-            if not self._reward_verification_skip_warned.get(alt, False):
-                self._reward_verification_skip_warned[alt] = True
-                logger.warning(
-                    f"skipping policy-iteration verification for {'the alt' if alt else 'the primary'} "
-                    f"direction of {self.prop}: the induced sub-MDP has {sub_mdp.model.nr_states} states, "
-                    "too large to verify affordably -- trusting value iteration's own result until a "
-                    "smaller sub-MDP makes verification affordable (this warning will not repeat)"
-                )
-            return vi_result
-
-        self._reward_convergence_verified[alt] = True
-        pi_result = self._model_check_with_environment(sub_mdp, alt, self._pi_environment())
-        vi_value, pi_value = vi_result.value, pi_result.value
-        # equal values agree, inf included, where the relative error would be nan
-        if vi_value == pi_value or abs(vi_value - pi_value) / max(abs(pi_value), 1e-12) <= _REWARD_CONVERGENCE_RELATIVE_TOLERANCE:
-            return vi_result
-
-        logger.warning(
-            f"value iteration did not converge for {'the alt' if alt else 'the primary'} direction of "
-            f"{self.prop}: got {vi_value}, policy iteration gives {pi_value}; using policy iteration for "
-            "the rest of this run"
-        )
-        self._reward_use_policy_iteration[alt] = True
-        return pi_result
+        self.policy_iteration_checks += 1
+        return self._model_check_with_environment(sub_mdp, alt, self._pi_environment())
 
     def _model_check_with_environment(self, sub_mdp: Any, alt: bool, environment: Any) -> paynt.specification.property_result.PropertyResult:
         formula = self.prop.formula if not alt else self.prop.formula_alt
         result = stormpy.model_checking(sub_mdp.model, formula, extract_scheduler=True, environment=environment)
-        value = result.get_value(sub_mdp.initial_state)
-        return paynt.specification.property_result.PropertyResult(self.prop, result, value)
+        state = sub_mdp.initial_state
+        bounds = paynt.specification.bounds.Bounds.read(result, state)
+        return paynt.specification.property_result.PropertyResult(self.prop, result, result.get_value(state), bounds=bounds)
 
     def _pi_environment(self) -> Any:
-        if self._reward_pi_environment is None:
+        if self._policy_iteration_environment is None:
             env = stormpy.Environment()
             env.solver().min_max().method = stormpy.environments.MinMaxMethod.POLICY_ITERATION
             if not self.prop.sound:
                 env.solver().min_max().maximal_number_of_iterations = self.prop.max_minmax_iterations
-            self._reward_pi_environment = env
-        return self._reward_pi_environment
+            self._policy_iteration_environment = env
+        return self._policy_iteration_environment

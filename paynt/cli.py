@@ -85,14 +85,22 @@ def setup_logger(log_path: str | None = None) -> list[logging.Handler]:
 )
 @click.option("--relative-error", type=click.FLOAT, default="0", show_default=True, panel="Synthesis", help="relative error for optimal synthesis")
 @click.option("--optimum-threshold", type=click.FLOAT, panel="Synthesis", help="known optimum bound")
-@click.option("--precision", type=click.FLOAT, default=1e-4, panel="Synthesis", help="model checking precision")
+@click.option("--precision", type=click.FLOAT, default=1e-4, panel="Synthesis", help="model checking precision for MDPs")
+@click.option("--dtmc-precision", type=click.FLOAT, default=1e-6, panel="Synthesis", help="model checking precision for Markov chains")
 @click.option("--exact", is_flag=True, default=False, panel="Synthesis", help="use exact synthesis (very limited at the moment)")
 @click.option(
     "--sound",
     is_flag=True,
     default=False,
     panel="Synthesis",
-    help="do not cap value/policy iteration: never uses an unconverged model checking result, but a slowly converging solve may run indefinitely",
+    help="decide only by verdicts that Storm's bounds certify (up to floating-point rounding); designs they leave open are reported as undecided",
+)
+@click.option(
+    "--certify",
+    is_flag=True,
+    default=False,
+    panel="Synthesis",
+    help="like --sound, but every bound comes from a Storm certificate that is checked against the model; reachability properties only",
 )
 @click.option(
     "--conditional-algorithm",
@@ -159,8 +167,10 @@ def paynt_run(
     relative_error: float,
     optimum_threshold: float | None,
     precision: float,
+    dtmc_precision: float,
     exact: bool,
     sound: bool,
+    certify: bool,
     conditional_algorithm: str,
     conditional_parameters: str,
     timeout: int | None,
@@ -245,7 +255,9 @@ def paynt_run(
         exact,
         task_kwargs=task_kwargs,
         sound=sound,
+        certify=certify,
         conditional_algorithm=conditional_algorithm,
+        dtmc_precision=dtmc_precision,
     )
     synthesizer = paynt.api.get_synthesizer(colored_mdp_factory, task, method, fsc_synthesis, storm_control, dtnest)
     synthesizer.run(optimum_threshold)

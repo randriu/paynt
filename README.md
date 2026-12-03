@@ -75,7 +75,8 @@ python3 -m paynt PROJECT [OPTIONS]
 where ``PROJECT`` is the path to the benchmark folder and the most important options are:
 - ``--sketch SKETCH``: the file in the ``PROJECT`` folder containing the template description or a POMDP program [default: ``sketch.templ``]
 - ``--props PROPS``: the file in the ``PROJECT`` folder containing synthesis specification [default: ``sketch.props``]
-- ``--method [ar|cegis|hybrid]``: the synthesis method  [default: ``ar``]
+- ``--method [ar|smpmc|cegis|hybrid]``: the synthesis method  [default: ``ar``]
+- ``--timeout INTEGER``: stops the synthesis after this many seconds
 
 Options associated with the synthesis of finite-state controllers (FSCs) for a POMDP include:
 - ``--fsc-memory-size INTEGER``    implicit memory size for (Dec-)POMDP FSCs [default: 1]
@@ -95,6 +96,12 @@ SAYNT [6] and Storm associated options (pomdp-api branch of Storm and Stormpy ar
 Options for conditional reachability properties ``P [F target || F condition]`` (the probability of reaching the target given that the condition is reached), which AR, one-by-one and SMPMC support on DTMC sketches and POMDPs (also with ``--fsc-synthesis``, but not with SAYNT); a design that never reaches the condition satisfies none:
 - ``--conditional-parameters [shared|per-phase]``: by default every design sets the parameters once; with ``per-phase``, the parameters may be set anew once the condition is reached (copies ``<name>@condition``) and once the target is reached first (copies ``<name>@target``), not with ``--fsc-synthesis`` [default: ``shared``]
 - ``--conditional-algorithm [default|restart|bisection|bisection-advanced|bisection-pt|bisection-advanced-pt]``: Storm's algorithm for them [default: ``default``]
+
+Options for model checking:
+- ``--precision FLOAT``: the precision of model checking MDPs (and conditional properties) [default: 1e-4]
+- ``--dtmc-precision FLOAT``: the precision of model checking Markov chains [default: 1e-6]
+- ``--sound``: decides only by verdicts that Storm's bounds on the model checking results certify, sound up to floating-point rounding: Markov chains are solved directly, a check that the iteration cap stops is refined instead of trusted, and designs that the bounds leave open are reported as undecided (without a design, the answer is then unknown). An optimum is certified within the precision. Supported by AR, CEGIS, hybrid, one-by-one, SMPMC, policy trees and decision trees; conditional properties are trusted to the precision, with a warning; not supported by ``--dtnest``, SAYNT, games and discounted rewards
+- ``--certify``: like ``--sound``, but the bounds of every check come from a Storm certificate (interval iteration with rounding in the sound direction) that Storm checks against the model; a verdict whose certificate is invalid stays open. Only for unbounded reachability probabilities and expected rewards until reaching a target, without negative rewards.
 
 Other options:
 - ``--help``: shows the help message of the PAYNT and aborts

@@ -50,8 +50,8 @@ class SynthesizerCEGIS(paynt.synthesizer.synthesizer.Synthesizer):
             member_result = mc_result.constraints_result.results[index]
             # short_evaluation=True (see analyze_parameter_space_assignment_cegis) stops checking constraints
             # as soon as one is UNSAT, leaving later indices None -- a spec with 2+ constraints reaches this
-            # routinely, not just as an edge case
-            if member_result is None or member_result.sat:
+            # routinely, not just as an edge case; in sound mode only a violation the bounds show counts
+            if member_result is None or member_result.sat is not False:
                 continue
             prop: Any = self.task.specification.constraints[index]
             parameter_space_result = None
@@ -96,11 +96,28 @@ class SynthesizerCEGIS(paynt.synthesizer.synthesizer.Synthesizer):
             self.best_assignment_value = improving_value
         if accepting and not self.task.specification.can_be_improved():
             return [], accepting_assignment
+        if accepting is None:
+            # sound mode: the bounds leave it open
+            return [self.undecided_conflict(node, assignment, dtmc)], None
 
         conflict_requests = self.collect_conflict_requests(node, result)
         conflicts = self.conflict_generator.construct_conflicts(node, assignment, dtmc, conflict_requests)
 
         return conflicts, accepting_assignment
+
+    def undecided_conflict(
+        self, node: paynt.synthesizer.search_node.SearchNode, assignment: paynt.parameter_space.parameter_space.ParameterSpace, model: Any
+    ) -> list[int]:
+        """The conflict of an undecided design: the parameters its model depends on.
+
+        Every design of the node that agrees with it there has the same model, and all of them are recorded undecided.
+        """
+        conflict = sorted(self.colored_mdp.relevant_parameters(assignment, model.deciding_states))
+        undecided = node.parameter_space.copy()
+        for parameter in conflict:
+            undecided.parameter_set_options(parameter, assignment.parameter_options(parameter))
+        self.record_undecided(undecided)
+        return conflict
 
     def deadlock_conflict(self, error: paynt.utils.error_handling.DeadlockedDesigns) -> list[int]:
         """The conflict of a design that is skipped: the parameters that decide the choices on its way to the state it leaves without a choice, on which every

@@ -69,7 +69,9 @@ public:
      * @param strict Whether the comparison with the threshold is strict (< or >): a value equal to it violates the formula.
      * @param mdp_bounds MDP model checking result in the primary direction (NULL if not used).
      * @param mdp_quotient_state_mdp A mapping of MDP states to the states of a quotient MDP.
-     * @param env The solver environment the sub-MDPs are checked with.
+     * @param env The solver environment the sub-MDPs are checked with. If it forces soundness, only Storm's bounds count: those of mdp_bounds on the
+     *   side away from the violation, and a violation of a sub-MDP only if its bounds show it.
+     * @param certify Whether a violation of a sub-MDP counts only if a Storm certificate shows it too (the env must force soundness).
      * @return A list of holes relevant in the CE.
      */
     std::vector<uint64_t> constructConflict(
@@ -78,7 +80,8 @@ public:
         bool strict,
         std::shared_ptr<storm::modelchecker::ExplicitQuantitativeCheckResult<ValueType> const> mdp_bounds,
         std::vector<StateType> const& mdp_quotient_state_map,
-        storm::Environment const& env
+        storm::Environment const& env,
+        bool certify = false
         );
 
     /*!
@@ -104,6 +107,7 @@ protected:
      * @param reward_model_subdtmc (output) If the reward property is
      *   investigated, this map will contain exactly one reward model
      *   for the initial sub-DTMC.
+     * @param sound Whether only Storm's bounds count, see constructConflict.
      */
     void prepareSubmdp(
         uint64_t formula_index,
@@ -111,7 +115,8 @@ protected:
         std::vector<StateType> const& mdp_quotient_state_map,
         std::vector<std::vector<StormRow>> & matrix_subdtmc,
         storm::models::sparse::StateLabeling & labeling_subdtmc,
-        std::unordered_map<std::string,storm::models::sparse::StandardRewardModel<ValueType>> & reward_models_subdtmc
+        std::unordered_map<std::string,storm::models::sparse::StandardRewardModel<ValueType>> & reward_models_subdtmc,
+        bool sound
         );
 
     /**
@@ -123,7 +128,9 @@ protected:
      * @param reward_models_subdtmc Reward models for the initial sub-DTMC.
      * @param to_expand States expanded during this wave.
      * @param env The solver environment.
-     * @return first: true if this is the last wave, second: true if the rerouting still satisfies the formula
+     * @param sound Whether only Storm's bounds count, see constructConflict.
+     * @param certify Whether a violation counts only if a certificate shows it too, see constructConflict.
+     * @return first: true if this is the last wave, second: true if the rerouting may still satisfy the formula
      */
     std::pair<bool,bool> expandAndCheck(
         uint64_t formula_index,
@@ -133,7 +140,9 @@ protected:
         std::vector<std::vector<StormRow>> & matrix_submdp,
         storm::models::sparse::StateLabeling const& labeling_submdp,
         std::unordered_map<std::string,storm::models::sparse::StandardRewardModel<ValueType>> & reward_models_submdp,
-        storm::Environment const& env
+        storm::Environment const& env,
+        bool sound,
+        bool certify
         );
 
     // Quotient MDP

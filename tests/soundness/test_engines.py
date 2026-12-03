@@ -143,6 +143,11 @@ def test_every_engine_gives_the_reference_answer(case, tmp_path):
         pytest.xfail("known wrong answers")
 
 
+@pytest.mark.parametrize("case", CASES)
+def test_no_engine_answers_wrong_in_sound_mode(case, tmp_path):
+    assert not wrong_answers(case.sketch_path, case.properties, tmp_path, case.relative_error, sound=True)
+
+
 @pytest.mark.parametrize("engine", ["onebyone", "cegis", "smpmc", "onebyone, general", "cegis, general", "smpmc, general"])
 def test_an_engine_that_tries_a_design_with_a_deadlock_skips_it_and_warns(engine, tmp_path, caplog):
     """In deadlock.templ, H=1 enables no command in state 1; these engines try it, as H=0 alone does not show it worse."""

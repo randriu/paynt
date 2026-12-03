@@ -1,4 +1,5 @@
 #include "CounterexampleMdp.h"
+#include "SoundBounds.h"
 
 #include <storm/storage/BitVector.h>
 #include <storm/exceptions/InvalidArgumentException.h>
@@ -267,7 +268,8 @@ void CounterexampleGeneratorMdp<ValueType,StateType>::prepareSubmdp (
     std::vector<StateType> const& mdp_quotient_state_map,
     std::vector<std::vector<StormRow>> & matrix_submdp,
     storm::models::sparse::StateLabeling & labeling_submdp,
-    std::unordered_map<std::string,storm::models::sparse::StandardRewardModel<ValueType>> & reward_models_submdp
+    std::unordered_map<std::string,storm::models::sparse::StandardRewardModel<ValueType>> & reward_models_submdp,
+    bool sound
     ) {
 
     // Get MDP info
@@ -296,14 +298,14 @@ void CounterexampleGeneratorMdp<ValueType,StateType>::prepareSubmdp (
     labeling_submdp.addLabelToState(this->target_label, sink_state_true);
 
     // Map MDP bounds onto the state space of a quotient MDP
-    bool have_bounds = mdp_bounds != NULL;
+    std::vector<ValueType> const* mdp_values = frontierValues(mdp_bounds, this->formula_safety[formula_index], sound);
+    bool have_bounds = mdp_values != NULL;
     std::vector<ValueType> quotient_mdp_bounds;
     if(have_bounds) {
-        auto const& mdp_values = mdp_bounds->getValueVector();
         quotient_mdp_bounds.resize(this->quotient_mdp.getNumberOfStates());
-        uint64_t mdp_states = mdp_values.size();
+        uint64_t mdp_states = mdp_values->size();
         for(StateType state = 0; state < mdp_states; state++) {
-            quotient_mdp_bounds[mdp_quotient_state_map[state]] = mdp_values[state];
+            quotient_mdp_bounds[mdp_quotient_state_map[state]] = (*mdp_values)[state];
         }
     }
 
@@ -373,7 +375,9 @@ std::pair<bool,bool> CounterexampleGeneratorMdp<ValueType,StateType>::expandAndC
     std::vector<std::vector<StormRow>> & matrix_submdp,
     storm::models::sparse::StateLabeling const& labeling_submdp,
     std::unordered_map<std::string,storm::models::sparse::StandardRewardModel<ValueType>> & reward_models_submdp,
-    storm::Environment const& env
+    storm::Environment const& env,
+    bool sound,
+    bool certify
 ) {
     // result.first - wave exploration finish status
     // result.second - formula satisfied
@@ -449,7 +453,8 @@ std::pair<bool,bool> CounterexampleGeneratorMdp<ValueType,StateType>::expandAndC
     // Construct MC task
     bool onlyInitialStatesRelevant = false;
     storm::modelchecker::CheckTask<storm::logic::Formula, ValueType> task(*(this->formula_modified[formula_index]), onlyInitialStatesRelevant);
-    if(this->hint_result != NULL) {
+    // Storm starts value iteration from a hint, which can lie on the wrong side of the value for the bounds to hold
+    if(this->hint_result != NULL && !sound) {
         // Add hints from previous wave
         storm::modelchecker::ExplicitModelCheckerHint<ValueType> hint;
         hint.setComputeOnlyMaybeStates(false);
@@ -465,12 +470,10 @@ std::pair<bool,bool> CounterexampleGeneratorMdp<ValueType,StateType>::expandAndC
     storm::modelchecker::ExplicitQuantitativeCheckResult<ValueType>& model_check_result = this->hint_result->template asExplicitQuantitativeCheckResult<ValueType>();
 
     // the formulae have no bound, so the comparison comes from the caller
-    ValueType value = model_check_result[initial_state];
-    if(this->formula_safety[formula_index]) {
-        result.second = strict ? value < formula_bound : value <= formula_bound;
-    } else {
-        result.second = strict ? value > formula_bound : value >= formula_bound;
-    }
+    result.second = maySatisfyCertified(
+        env, submdp, *(this->formula_modified[formula_index]), model_check_result, initial_state, this->formula_safety[formula_index], formula_bound, strict,
+        sound, certify
+    );
 
     return result;
 }
@@ -485,9 +488,11 @@ std::vector<uint64_t> CounterexampleGeneratorMdp<ValueType,StateType>::construct
     // TODO: revise rest of the args
     std::shared_ptr<storm::modelchecker::ExplicitQuantitativeCheckResult<ValueType> const> mdp_bounds, // placeholders for Hybrid
     std::vector<StateType> const& mdp_quotient_state_map, // maybe not needed as we don't need to quotient MDP
-    storm::Environment const& env
+    storm::Environment const& env,
+    bool certify
 ) {
     this->timer_conflict.start();
+    bool sound = env.solver().isForceSoundness();
     StateType mdp_states = this->mdp->getNumberOfStates();
 
     // Prepare to construct sub-MDPs
@@ -495,13 +500,13 @@ std::vector<uint64_t> CounterexampleGeneratorMdp<ValueType,StateType>::construct
     storm::models::sparse::StateLabeling labeling_submdp(mdp_states+2);
     std::unordered_map<std::string, storm::models::sparse::StandardRewardModel<ValueType>> reward_models_submdp;
     this->prepareSubmdp(
-        formula_index, mdp_bounds, mdp_quotient_state_map, matrix_submdp, labeling_submdp, reward_models_submdp
+        formula_index, mdp_bounds, mdp_quotient_state_map, matrix_submdp, labeling_submdp, reward_models_submdp, sound
     );
 
     bool violated = false;
     while(true) {
         std::pair<bool,bool> result = this->expandAndCheck(
-            formula_index, formula_bound, strict, matrix_submdp, labeling_submdp, reward_models_submdp, env
+            formula_index, formula_bound, strict, matrix_submdp, labeling_submdp, reward_models_submdp, env, sound, certify
         );
         bool last_wave = result.first;
         bool satisfied = result.second;

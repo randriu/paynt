@@ -16,20 +16,29 @@ class TestConstructSpecification:
 
 
 class TestSoundMode:
-    """--sound: Property.initialize must not cap minmax iterations, since a capped solve that doesn't converge
-    returns an unconverged value that pruning would then trust."""
+    """--sound keeps the iteration cap (a check it stops is detected), and makes Storm pick methods that give bounds, Markov chains solved directly."""
 
-    def _minmax_iterations(self, monkeypatch, sound):
+    def _solver(self, monkeypatch, sound):
         monkeypatch.setattr(paynt.specification.property.Property, "sound", sound)
         paynt.specification.property.Property.initialize()
-        return paynt.specification.property.Property.environment.solver().min_max().maximal_number_of_iterations
+        return paynt.specification.property.Property.environment.solver()
+
+    @pytest.fixture(autouse=True)
+    def default_environment_afterwards(self):
+        yield
+        paynt.specification.property.Property.sound = False
+        paynt.specification.property.Property.initialize()
 
     def test_default_caps_minmax_iterations(self, monkeypatch):
-        assert self._minmax_iterations(monkeypatch, sound=False) == paynt.specification.property.Property.max_minmax_iterations
+        assert self._solver(monkeypatch, sound=False).min_max().maximal_number_of_iterations == paynt.specification.property.Property.max_minmax_iterations
 
-    def test_sound_applies_no_cap(self, monkeypatch):
-        uncapped = stormpy.Environment().solver().min_max().maximal_number_of_iterations
-        assert self._minmax_iterations(monkeypatch, sound=True) == uncapped
+    def test_sound_keeps_the_cap(self, monkeypatch):
+        assert self._solver(monkeypatch, sound=True).min_max().maximal_number_of_iterations == paynt.specification.property.Property.max_minmax_iterations
+
+    def test_sound_forces_soundness_and_solves_markov_chains_directly(self, monkeypatch):
+        solver = self._solver(monkeypatch, sound=True)
+        assert solver.force_soundness
+        assert solver.get_linear_equation_solver_type() == stormpy.environments.EquationSolverType.EIGEN
 
     def test_load_sketch_sets_sound(self, monkeypatch):
         import paynt.parser.sketch
@@ -161,3 +170,32 @@ class TestUntil:
 def test_a_property_is_step_bounded(text, bounded):
     prop = paynt.specification.property.Property(stormpy.parse_properties(text)[0])
     assert prop.is_step_bounded == bounded
+
+
+class TestDtmcPrecision:
+    def test_load_sketch_sets_it(self):
+        import paynt.parser.sketch
+        from tests.helpers.models import get_sketch_paths
+
+        try:
+            paynt.parser.sketch.Sketch.load_sketch(*get_sketch_paths("tests/smpmc-tiny"), dtmc_precision=1e-3)
+            assert paynt.specification.property.Property.dtmc_precision == 1e-3
+        finally:
+            paynt.specification.property.Property.dtmc_precision = 1e-6
+            paynt.specification.property.Property.initialize()
+
+    def test_it_reaches_the_solver_of_markov_chains(self):
+        from tests.helpers.models import load_sketch
+
+        factory, task = load_sketch("tests/generic-maze")
+        colored_mdp = factory.build()
+        design = colored_mdp.build_assignment(colored_mdp.parameter_space.pick_any())
+        values = {}
+        try:
+            for precision in (1e-6, 1e-3):
+                paynt.specification.property.Property.set_dtmc_precision(precision)
+                values[precision] = design.model_check_property(task.specification.optimality).value
+        finally:
+            paynt.specification.property.Property.set_dtmc_precision(1e-6)
+        assert values[1e-3] != values[1e-6]
+        assert values[1e-3] == pytest.approx(values[1e-6], rel=1e-3)
