@@ -376,6 +376,27 @@ def require_sound_specification(specification: paynt.specification.property.Spec
         )
 
 
+def require_certifiable_rewards(specification: paynt.specification.property.Specification, model: Any, certify: bool) -> None:
+    """With --certify, raise NotImplementedError for an expected reward whose reward model has a negative reward: Storm gives it no certificate."""
+    if not certify:
+        return
+    negative = []
+    for prop in specification.all_properties():
+        if not prop.reward:
+            continue
+        # an unnamed reward operator refers to the only reward model
+        names = [prop.formula.reward_name] if prop.formula.has_reward_model_name() else list(model.reward_models.keys())
+        for name in names:
+            reward_model = model.reward_models[name]
+            vectors = [reward_model.state_rewards] if reward_model.has_state_rewards else []
+            vectors += [reward_model.state_action_rewards] if reward_model.has_state_action_rewards else []
+            if any(reward < 0 for vector in vectors for reward in vector):
+                negative.append(str(prop).strip())
+                break
+    if negative:
+        raise NotImplementedError(f"--certify does not support negative rewards, as in {'; '.join(negative)}: Storm gives them no certificates")
+
+
 def _identifiers(expression: Any) -> set[str]:
     """The identifiers in an expression of the JSON form of a JANI model: the strings of the expression other than the operators and the comments, which include
     the names of the functions that it calls."""

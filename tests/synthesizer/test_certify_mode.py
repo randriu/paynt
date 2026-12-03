@@ -73,6 +73,33 @@ def test_a_property_without_certificates_is_refused():
         paynt.utils.error_handling.require_sound_specification(specification, sound=True, certify=True)
 
 
+NEGATIVE_REWARD_SKETCH = """dtmc
+hole int X in {0,1};
+module m
+    s : [0..1] init 0;
+    [step] s=0 -> (s'=1);
+    [] s=1 -> true;
+endmodule
+label "done" = s=1;
+rewards "cost"
+    [step] true : X - 1;
+endrewards
+"""
+
+
+@pytest.mark.parametrize("certify", [False, True])
+def test_a_negative_reward_is_refused(tmp_path, certify):
+    sketch_path = tmp_path / "sketch.templ"
+    sketch_path.write_text(NEGATIVE_REWARD_SKETCH)
+    props_path = tmp_path / "sketch.props"
+    props_path.write_text('R{"cost"}min=? [F "done"]\n')
+    if not certify:
+        paynt.parser.sketch.Sketch.load_sketch(str(sketch_path), str(props_path))
+        return
+    with pytest.raises(NotImplementedError, match="--certify does not support negative rewards"):
+        paynt.parser.sketch.Sketch.load_sketch(str(sketch_path), str(props_path), certify=True)
+
+
 def load_time_energy(tmp_path, props):
     props_path = tmp_path / "case.props"
     props_path.write_text(props)

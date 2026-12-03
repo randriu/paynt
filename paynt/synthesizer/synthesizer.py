@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -7,6 +8,7 @@ import paynt.colored_mdp
 import paynt.task
 import paynt.result
 import paynt.parameter_space.parameter_space
+import paynt.specification.bounds
 import paynt.specification.property
 import paynt.synthesizer.statistic
 import paynt.synthesizer.search_node
@@ -74,15 +76,24 @@ class Synthesizer:
         self.best_assignment_value: Any = None
         # sound mode: the designs whose verdict Storm's bounds leave open and no refinement can decide, see record_undecided
         self.undecided: list[paynt.parameter_space.parameter_space.ParameterSpace] = []
+        # what stopped the search before it finished (e.g. "the time limit"), None if it finished
+        self.stopped_by: str | None = None
+        # when the search stopped early: the best value of the objective a design not explored yet may have, None if unknown
+        self.unexplored_bound: Any = None
 
     @property
     def method_name(self) -> str:
         """To be overridden."""
         raise NotImplementedError
 
+    def stop_at_limit(self, limit: str) -> None:
+        """Record that the search stops at the limit ("time" or "memory") before it finished."""
+        self.stopped_by = f"the {limit} limit"
+        logger.info(f"{limit} limit reached, aborting...")
+
     def time_limit_reached(self) -> bool:
         if (self.synthesis_timer is not None and self.synthesis_timer.time_limit_reached()) or paynt.utils.timer.GlobalTimer.time_limit_reached():
-            logger.info("time limit reached, aborting...")
+            self.stop_at_limit("time")
             return True
         return False
 
@@ -94,7 +105,7 @@ class Synthesizer:
 
     def memory_limit_reached(self) -> bool:
         if paynt.utils.timer.GlobalMemoryLimit.limit_reached():
-            logger.info("memory limit reached, aborting...")
+            self.stop_at_limit("memory")
             return True
         return False
 
@@ -117,6 +128,25 @@ class Synthesizer:
             return
         logger.debug(f"undecided: {parameter_space}")
         self.undecided.append(parameter_space)
+
+    def optimum_bounds(self) -> paynt.specification.bounds.Bounds | None:
+        """The bounds known on the optimum when the search stopped before it finished: the optimum so far on one side, the best value a design not explored yet
+        may have (unexplored_bound) on the other, None where unknown.
+
+        None if the search finished or there is no objective.
+        """
+        optimality = self.task.specification.optimality
+        if self.stopped_by is None or optimality is None:
+            return None
+        found = optimality.optimum
+        unexplored = self.unexplored_bound
+        if isinstance(unexplored, float) and math.isinf(unexplored):
+            unexplored = None
+        if optimality.minimizing:
+            lower = unexplored if found is None or unexplored is None else min(unexplored, found)
+            return paynt.specification.bounds.Bounds(lower, found)
+        upper = unexplored if found is None or unexplored is None else max(unexplored, found)
+        return paynt.specification.bounds.Bounds(found, upper)
 
     def _reset_best_assignment(self) -> None:
         """Shared by synthesize() (when not keep_optimum) and run() (which always resets, but only after capturing best_assignment/best_assignment_value into
@@ -157,6 +187,7 @@ class Synthesizer:
         self.stat = paynt.synthesizer.statistic.Statistic(self)
         self.explored = 0
         self.undecided = []
+        self.stopped_by = None
         logger.info(f"evaluation initiated, design space: {parameter_space.size}")
         self.stat.start(parameter_space)
         evaluations = self.evaluate_all(parameter_space, prop, keep_value_only)
@@ -201,6 +232,8 @@ class Synthesizer:
 
         self.set_optimality_threshold(optimum_threshold)
         self.undecided = []
+        self.stopped_by = None
+        self.unexplored_bound = None
         self.synthesis_timer = paynt.utils.timer.Timer(timeout)
         self.synthesis_timer.start()
         self.stat = paynt.synthesizer.statistic.Statistic(self)
@@ -239,7 +272,14 @@ class Synthesizer:
         selected_choices = None
         if assignment is not None and assignment.size == 1:
             selected_choices = self.colored_mdp.selected_choices(assignment, self.task.specification)
+        optimum_bounds = self.optimum_bounds()
         self._reset_best_assignment()
         return paynt.result.Result(
-            success=assignment is not None, value=value, assignment=assignment, selected_choices=selected_choices, undecided=list(self.undecided)
+            success=assignment is not None,
+            value=value,
+            assignment=assignment,
+            selected_choices=selected_choices,
+            undecided=list(self.undecided),
+            stopped_by=self.stopped_by,
+            optimum_bounds=optimum_bounds,
         )

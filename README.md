@@ -75,7 +75,8 @@ python3 -m paynt PROJECT [OPTIONS]
 where ``PROJECT`` is the path to the benchmark folder and the most important options are:
 - ``--sketch SKETCH``: the file in the ``PROJECT`` folder containing the template description or a POMDP program [default: ``sketch.templ``]
 - ``--props PROPS``: the file in the ``PROJECT`` folder containing synthesis specification [default: ``sketch.props``]
-- ``--method [ar|cegis|hybrid]``: the synthesis method  [default: ``ar``]
+- ``--method [ar|smpmc|cegis|hybrid]``: the synthesis method  [default: ``ar``]
+- ``--timeout INTEGER``: stops the synthesis after this many seconds
 
 Options associated with the synthesis of finite-state controllers (FSCs) for a POMDP include:
 - ``--fsc-memory-size INTEGER``    implicit memory size for (Dec-)POMDP FSCs [default: 1]

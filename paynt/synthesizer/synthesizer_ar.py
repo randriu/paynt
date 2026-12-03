@@ -399,6 +399,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         nodes = [node]
         while nodes:
             if self.resource_limit_reached():
+                self.stop_with_unexplored(nodes)
                 break
             node = nodes.pop(-1)
             self.verify_parameter_space(node)
@@ -414,6 +415,12 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             child_nodes = self.split_undecided_space(node)
             nodes = nodes + child_nodes
         return self.best_assignment
+
+    def stop_with_unexplored(self, nodes: list[paynt.synthesizer.search_node.SearchNode]) -> None:
+        """The search stops with the nodes left unexplored: record the best value of the objective their designs may have."""
+        optimality = self.task.specification.optimality
+        if optimality is not None:
+            self.unexplored_bound = paynt.synthesizer.search_node.SearchNode.objective_bound(nodes, optimality.minimizing)
 
     def split_undecided_space(self, node: paynt.synthesizer.search_node.SearchNode) -> list[paynt.synthesizer.search_node.SearchNode]:
         """Overridable hook: the default just delegates to the shared split_parameter_space free function."""

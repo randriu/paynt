@@ -118,14 +118,12 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
                 raise theory.failure
             if result == z3.unsat:
                 break
-            if self._time_is_up():
-                logger.info("time limit reached, aborting...")
+            if self._time_is_up() or (result == z3.unknown and solver.reason_unknown() in _TIMEOUT_REASONS):
+                self.stop_at_limit("time")
                 break
             if result == z3.unknown:
-                if solver.reason_unknown() in _TIMEOUT_REASONS:
-                    logger.info("time limit reached, aborting...")
-                else:
-                    logger.warning(f"SMPMC returned unknown: {solver.reason_unknown()}")
+                logger.warning(f"SMPMC returned unknown: {solver.reason_unknown()}")
+                self.stopped_by = f"Z3 giving up ({solver.reason_unknown()})"
                 break
 
             assignment = encoding.extract_assignment(solver.model(), node.parameter_space, self.forall_parameters)
@@ -171,7 +169,9 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
             self.record_undecided(parameter_space)
         if theory.policy_iteration_checks:
             logger.info(f"policy iteration decided {theory.policy_iteration_checks} of {theory.mc_calls} checks: value iteration stopped at the iteration cap")
-        self.explored = node.parameter_space.size
+        if self.stopped_by is None:
+            # SMPMC does not count what it rules out on the way
+            self.explored = node.parameter_space.size
         return self.best_assignment
 
     def _time_is_up(self) -> bool:
@@ -218,6 +218,8 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
             assignment=result.assignment,
             selected_choices=result.selected_choices,
             undecided=result.undecided,
+            stopped_by=result.stopped_by,
+            optimum_bounds=result.optimum_bounds,
             robust_assignment=self.robust_assignment,
             robust_verified=robust_verified,
         )

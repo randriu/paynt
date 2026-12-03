@@ -255,18 +255,33 @@ class Statistic:
         invalid = Statistic.invalid_certificates - self.certified_checks_at_start[1]
         return f"checks given a Storm certificate: {checks}, invalid certificates: {invalid}\n"
 
+    @staticmethod
+    def rounded(value: Any) -> Any:
+        return value if isinstance(value, stormpy.Rational) else round(value, 6)
+
     def get_summary_synthesis(self) -> str:
         spec = self.task.specification
         undecided = sum(parameter_space.size for parameter_space in self.synthesizer.undecided)
         undecided_line = f"\nundecided designs (sound model checking could not decide them): {undecided}" if undecided else ""
+        stopped_by = self.synthesizer.stopped_by
+        bounds = self.synthesizer.optimum_bounds()
         if spec.optimality is not None and spec.optimality.optimum is not None:
-            if isinstance(spec.optimality.optimum, stormpy.Rational):
-                optimum = spec.optimality.optimum
-            else:
-                optimum = round(spec.optimality.optimum, 6)
-            return f"optimum: {optimum}{undecided_line}"
+            optimum = self.rounded(spec.optimality.optimum)
+            if stopped_by is None:
+                return f"optimum: {optimum}{undecided_line}"
+            known = ""
+            if bounds is not None and bounds.lower is not None and bounds.upper is not None:
+                known = f"; the optimum is between {self.rounded(bounds.lower)} and {self.rounded(bounds.upper)}"
+            return f"optimum: {optimum} (search stopped by {stopped_by}, not proven optimal{known}){undecided_line}"
         if self.synthesized_assignment is not None:
             feasible = "yes"
+        elif stopped_by is not None:
+            known = ""
+            if bounds is not None and bounds.lower is not None:
+                known = f"; the optimum, if there is one, is at least {self.rounded(bounds.lower)}"
+            elif bounds is not None and bounds.upper is not None:
+                known = f"; the optimum, if there is one, is at most {self.rounded(bounds.upper)}"
+            feasible = f"unknown (search stopped by {stopped_by}{known})"
         else:
             feasible = "unknown" if undecided else "no"
         return f"feasible: {feasible}{undecided_line}"
@@ -281,7 +296,8 @@ class Statistic:
         members_sat_percentage = int(round(members_sat / members_total * 100, 0))
         undecided = sum(parameter_space.size for parameter_space in self.synthesizer.undecided)
         undecided_text = f", {undecided} undecided (sound model checking could not decide them)" if undecided else ""
-        return f"satisfied {members_sat}/{members_total} members ({members_sat_percentage}%){undecided_text}"
+        stopped_text = f", evaluation stopped by {self.synthesizer.stopped_by}" if self.synthesizer.stopped_by is not None else ""
+        return f"satisfied {members_sat}/{members_total} members ({members_sat_percentage}%){undecided_text}{stopped_text}"
 
     def get_summary(self) -> str:
         specification = self.get_summary_specification()
