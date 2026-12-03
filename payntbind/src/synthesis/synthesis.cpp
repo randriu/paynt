@@ -26,6 +26,7 @@ void define_synthesis(py::module& m) {
     bindings_storage(m);
     bindings_mdp_family(m);
     bindings_conditional(m);
+    bindings_certificates(m);
 
     bindings_coloring(m);
     bindings_settrie(m);

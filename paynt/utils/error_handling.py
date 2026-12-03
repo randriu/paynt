@@ -12,6 +12,7 @@ from collections.abc import Generator, Sequence
 from typing import TYPE_CHECKING, Any
 
 import stormpy
+import payntbind
 
 import paynt.utils.coloring
 
@@ -349,9 +350,19 @@ def require_unsound_mode(sound: bool, what: str, reason: str, alternative: str |
         raise NotImplementedError(message if alternative is None else f"{message}; {alternative}")
 
 
-def require_sound_specification(specification: paynt.specification.property.Specification, sound: bool) -> None:
+def require_sound_specification(specification: paynt.specification.property.Specification, sound: bool, certify: bool = False) -> None:
     """In sound mode, raise NotImplementedError for a discounted reward, which Storm gives no bounds, and warn that conditional values are trusted to the
-    precision (see paynt.utils.conditional.bounds_of)."""
+    precision (see paynt.utils.conditional.bounds_of).
+
+    With --certify, raise it for every property that Storm gives no certificate.
+    """
+    if certify:
+        uncertifiable = [str(prop).strip() for prop in specification.all_properties() if not payntbind.synthesis.is_certifiable(prop.formula)]
+        if uncertifiable:
+            raise NotImplementedError(
+                f"--certify does not support {'; '.join(uncertifiable)}: Storm gives certificates only for unbounded reachability probabilities and "
+                "expected rewards until reaching a target"
+            )
     if not sound:
         return
     discounted_kinds = (stormpy.logic.DiscountedCumulativeRewardFormula, stormpy.logic.DiscountedTotalRewardFormula)

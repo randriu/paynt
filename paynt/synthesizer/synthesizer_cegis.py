@@ -108,8 +108,10 @@ class SynthesizerCEGIS(paynt.synthesizer.synthesizer.Synthesizer):
     def undecided_conflict(
         self, node: paynt.synthesizer.search_node.SearchNode, assignment: paynt.parameter_space.parameter_space.ParameterSpace, model: Any
     ) -> list[int]:
-        """The conflict of an undecided design: the parameters its model depends on. Every design of the node that agrees with it there has the same model, and
-        all of them are recorded undecided."""
+        """The conflict of an undecided design: the parameters its model depends on.
+
+        Every design of the node that agrees with it there has the same model, and all of them are recorded undecided.
+        """
         conflict = sorted(self.colored_mdp.relevant_parameters(assignment, model.deciding_states))
         undecided = node.parameter_space.copy()
         for parameter in conflict:

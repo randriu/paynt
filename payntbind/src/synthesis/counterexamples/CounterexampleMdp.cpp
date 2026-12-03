@@ -376,7 +376,8 @@ std::pair<bool,bool> CounterexampleGeneratorMdp<ValueType,StateType>::expandAndC
     storm::models::sparse::StateLabeling const& labeling_submdp,
     std::unordered_map<std::string,storm::models::sparse::StandardRewardModel<ValueType>> & reward_models_submdp,
     storm::Environment const& env,
-    bool sound
+    bool sound,
+    bool certify
 ) {
     // result.first - wave exploration finish status
     // result.second - formula satisfied
@@ -469,7 +470,10 @@ std::pair<bool,bool> CounterexampleGeneratorMdp<ValueType,StateType>::expandAndC
     storm::modelchecker::ExplicitQuantitativeCheckResult<ValueType>& model_check_result = this->hint_result->template asExplicitQuantitativeCheckResult<ValueType>();
 
     // the formulae have no bound, so the comparison comes from the caller
-    result.second = maySatisfy(model_check_result, initial_state, this->formula_safety[formula_index], formula_bound, strict, sound);
+    result.second = maySatisfyCertified(
+        env, submdp, *(this->formula_modified[formula_index]), model_check_result, initial_state, this->formula_safety[formula_index], formula_bound, strict,
+        sound, certify
+    );
 
     return result;
 }
@@ -484,7 +488,8 @@ std::vector<uint64_t> CounterexampleGeneratorMdp<ValueType,StateType>::construct
     // TODO: revise rest of the args
     std::shared_ptr<storm::modelchecker::ExplicitQuantitativeCheckResult<ValueType> const> mdp_bounds, // placeholders for Hybrid
     std::vector<StateType> const& mdp_quotient_state_map, // maybe not needed as we don't need to quotient MDP
-    storm::Environment const& env
+    storm::Environment const& env,
+    bool certify
 ) {
     this->timer_conflict.start();
     bool sound = env.solver().isForceSoundness();
@@ -501,7 +506,7 @@ std::vector<uint64_t> CounterexampleGeneratorMdp<ValueType,StateType>::construct
     bool violated = false;
     while(true) {
         std::pair<bool,bool> result = this->expandAndCheck(
-            formula_index, formula_bound, strict, matrix_submdp, labeling_submdp, reward_models_submdp, env, sound
+            formula_index, formula_bound, strict, matrix_submdp, labeling_submdp, reward_models_submdp, env, sound, certify
         );
         bool last_wave = result.first;
         bool satisfied = result.second;

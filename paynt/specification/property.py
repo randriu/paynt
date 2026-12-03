@@ -103,6 +103,10 @@ class Property:
     max_minmax_iterations: int = 10000
     # --sound: decide by the verdicts Storm's bounds certify only (see paynt.specification.bounds); a verdict they leave open is undecided
     sound: bool = False
+    # --certify (implies --sound): the bounds of every check are those of a Storm certificate checked against the model (see model_check)
+    certify: bool = False
+    # Storm's method for certificates: interval iteration that rounds each bound in its sound direction
+    certificate_method: str = "fp-roundii"
     # --conditional-algorithm: Storm's algorithm for conditional properties (see CONDITIONAL_ALGORITHMS)
     conditional_algorithm: str = "default"
 
@@ -144,6 +148,7 @@ class Property:
             se.min_max().method = stormpy.environments.MinMaxMethod.OPTIMISTIC_VALUE_ITERATION
 
         cls.environment.modelchecker().conditional().algorithm = CONDITIONAL_ALGORITHMS[cls.sound_conditional_algorithm()]
+        payntbind.synthesis.set_certificate_method(cls.environment, cls.certificate_method)
         if use_exact:
             # Storm computes a conditional value exactly only with precision 0, its default in exact arithmetic (set_model_checking_precision overrides it)
             cls.environment.modelchecker().conditional().precision = stormpy.Rational(0)
@@ -165,11 +170,21 @@ class Property:
             min_max.maximal_number_of_iterations = cap
 
     @classmethod
+    def certify_result(cls, model: Any, formula: Any, result: Any) -> bool:
+        """--certify: replace the bounds of result, model_check(model, formula), by those of a Storm certificate checked against the model, or drop them if it
+        is invalid (see payntbind's certifyResult).
+
+        :return: whether the certificate is valid
+        """
+        assert cls.environment is not None, "Property.initialize must be called before model checking"
+        return payntbind.synthesis.certify_result(cls.environment, model, formula, result)
+
+    @classmethod
     def read_bounds(cls, model: Any, result: Any, state: int, capped: bool = True) -> paynt.specification.bounds.Bounds:
         """Storm's bounds on the value of state in result, which model_check(model, ..., capped=capped) gave.
 
-        Optimistic value iteration gives a lower bound always and an upper bound once it has converged, so its result for an MDP with no upper bound stopped
-        at the iteration cap.
+        Optimistic value iteration gives a lower bound always and an upper bound once it has converged, so its result for an MDP with no upper bound stopped at
+        the iteration cap.
         """
         assert cls.environment is not None, "Property.initialize must be called before model checking"
         min_max = cls.environment.solver().min_max()
@@ -197,8 +212,8 @@ class Property:
 
     @staticmethod
     def above_model_checking_precision(a: Any, b: Any) -> bool:
-        """Whether a and b differ by more than model checking tells apart: the precision, or in sound mode the width of the bounds of a converged check
-        (twice the precision, relative to a large value), so that the bounds can show it."""
+        """Whether a and b differ by more than model checking tells apart: the precision, or in sound mode the width of the bounds of a converged check (twice
+        the precision, relative to a large value), so that the bounds can show it."""
         if isinstance(a, stormpy.Rational):
             return True
         if not Property.sound:
@@ -380,8 +395,8 @@ class Property:
         return self.result_valid(value) and self.compare_to_threshold(value)
 
     def compare_to_threshold(self, value: Any) -> bool:
-        """The comparison satisfies_threshold makes of a valid value: it holds for every value above one for which it holds if the property maximizes,
-        else for every value below."""
+        """The comparison satisfies_threshold makes of a valid value: it holds for every value above one for which it holds if the property maximizes, else for
+        every value below."""
         return self.op(value, self.threshold)
 
     def satisfies_threshold_within_precision(self, value: Any) -> bool:

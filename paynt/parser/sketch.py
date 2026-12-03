@@ -56,6 +56,7 @@ class Sketch:
         use_exact: bool = False,
         task_kwargs: dict[str, Any] | None = None,
         sound: bool = False,
+        certify: bool = False,
         conditional_algorithm: str = "default",
         dtmc_precision: float = 1e-6,
     ) -> tuple[Any, paynt.task.SynthesisTask]:
@@ -74,7 +75,8 @@ class Sketch:
 
         paynt.specification.property.Property.model_checking_precision = precision
         paynt.specification.property.Property.dtmc_precision = dtmc_precision
-        paynt.specification.property.Property.sound = sound
+        paynt.specification.property.Property.sound = sound or certify
+        paynt.specification.property.Property.certify = certify
         paynt.specification.property.Property.conditional_algorithm = conditional_algorithm
 
         # check path

@@ -60,6 +60,7 @@ namespace synthesis {
          * @param mdp_quotient_state_mdp A mapping of MDP states to the states of a quotient MDP.
          * @param env The solver environment the sub-DTMCs are checked with. If it forces soundness, only Storm's bounds count: those of mdp_bounds on the
          *   side away from the violation, and a violation of a sub-DTMC only if its bounds show it.
+         * @param certify Whether a violation of a sub-DTMC counts only if a Storm certificate shows it too (the env must force soundness).
          * @return A list of holes relevant in the CE.
          */
         std::vector<uint64_t> constructConflict(
@@ -68,7 +69,8 @@ namespace synthesis {
             bool strict,
             std::shared_ptr<storm::modelchecker::ExplicitQuantitativeCheckResult<ValueType> const> mdp_bounds,
             std::vector<StateType> const& mdp_quotient_state_map,
-            storm::Environment const& env
+            storm::Environment const& env,
+            bool certify = false
             );
 
         /*!
@@ -116,6 +118,7 @@ namespace synthesis {
          * @param to_expand States expanded during this wave.
          * @param env The solver environment.
          * @param sound Whether only Storm's bounds count, see constructConflict.
+         * @param certify Whether a violation counts only if a certificate shows it too, see constructConflict.
          * @return true if the rerouting may still satisfy the formula
          */
         bool expandAndCheck(
@@ -127,7 +130,8 @@ namespace synthesis {
             std::unordered_map<std::string,storm::models::sparse::StandardRewardModel<ValueType>> & reward_models_subdtmc,
             std::vector<StateType> const& to_expand,
             storm::Environment const& env,
-            bool sound
+            bool sound,
+            bool certify
             );
 
         // Quotient MDP

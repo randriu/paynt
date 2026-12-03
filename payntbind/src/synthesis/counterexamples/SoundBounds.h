@@ -1,6 +1,11 @@
 #pragma once
 
+#include "src/synthesis/certificates/Certificates.h"
+
+#include <storm/environment/Environment.h>
+#include <storm/logic/Formula.h>
 #include <storm/modelchecker/results/ExplicitQuantitativeCheckResult.h>
+#include <storm/models/sparse/Model.h>
 
 #include <memory>
 #include <vector>
@@ -51,5 +56,23 @@ namespace synthesis {
             return strict ? value < formula_bound : value <= formula_bound;
         }
         return strict ? value > formula_bound : value >= formula_bound;
+    }
+
+    /*!
+     * maySatisfy for result, Storm's check of formula on model, where with certify a violation counts only if a certificate shows it too: the bounds of
+     * result are then replaced by the certificate's (see certifyResult).
+     */
+    template<typename ValueType>
+    bool maySatisfyCertified(
+        storm::Environment const& env, std::shared_ptr<storm::models::sparse::Model<ValueType>> const& model, storm::logic::Formula const& formula,
+        storm::modelchecker::ExplicitQuantitativeCheckResult<ValueType>& result, uint64_t state, bool safety, ValueType formula_bound, bool strict, bool sound,
+        bool certify
+    ) {
+        bool const may_satisfy = maySatisfy(result, state, safety, formula_bound, strict, sound);
+        if(may_satisfy || !certify) {
+            return may_satisfy;
+        }
+        certifyResult(env, model, formula, result);
+        return maySatisfy(result, state, safety, formula_bound, strict, sound);
     }
 }

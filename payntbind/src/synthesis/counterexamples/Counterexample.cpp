@@ -345,7 +345,8 @@ namespace synthesis {
         std::unordered_map<std::string,storm::models::sparse::StandardRewardModel<ValueType>> & reward_models_subdtmc,
         std::vector<StateType> const& to_expand,
         storm::Environment const& env,
-        bool sound
+        bool sound,
+        bool certify
     ) {
         
         // Get DTMC info
@@ -421,7 +422,9 @@ namespace synthesis {
         storm::modelchecker::ExplicitQuantitativeCheckResult<ValueType>& result = this->hint_result->template asExplicitQuantitativeCheckResult<ValueType>();
 
         // the formulae have no bound, so the comparison comes from the caller
-        return maySatisfy(result, initial_state, this->formula_safety[index], formula_bound, strict, sound);
+        return maySatisfyCertified(
+            env, subdtmc, *(this->formula_modified[index]), result, initial_state, this->formula_safety[index], formula_bound, strict, sound, certify
+        );
     }
 
     template <typename ValueType, typename StateType>
@@ -431,7 +434,8 @@ namespace synthesis {
         bool strict,
         std::shared_ptr<storm::modelchecker::ExplicitQuantitativeCheckResult<ValueType> const> mdp_bounds,
         std::vector<StateType> const& mdp_quotient_state_map,
-        storm::Environment const& env
+        storm::Environment const& env,
+        bool certify
         ) {
         this->timer_conflict.start();
         bool sound = env.solver().isForceSoundness();
@@ -462,7 +466,7 @@ namespace synthesis {
         while(true) {
             bool satisfied = this->expandAndCheck(
                 formula_index, formula_bound, strict, matrix_subdtmc, labeling_subdtmc,
-                reward_models_subdtmc, this->wave_states[wave], env, sound
+                reward_models_subdtmc, this->wave_states[wave], env, sound, certify
             );
             // std::cout << "[storm] wave " << wave << "/" << wave_last << " : " << satisfied << std::endl;
             if(!satisfied) {

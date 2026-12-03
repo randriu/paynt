@@ -1,8 +1,8 @@
 """Storm's bounds on the value of a model checking result, and whether they certify a verdict drawn from the value.
 
 With a value, Storm reports a sound lower and upper bound on the actual value wherever its solution method establishes one (Storm PRs #1031 and #1066).
-Optimistic value iteration, which PAYNT uses for MDPs, gives a lower bound always and an upper bound once it has converged, so a check stopped by the
-iteration cap (Property.max_minmax_iterations) has a lower bound only. Storm's default solver for Markov chains gives none.
+Optimistic value iteration, which PAYNT uses for MDPs, gives a lower bound always and an upper bound once it has converged, so a check stopped by the iteration
+cap (Property.max_minmax_iterations) has a lower bound only. Storm's default solver for Markov chains gives none.
 
 A verdict (a value compared with a threshold) is certified if every value within the bounds gives the same verdict.
 """

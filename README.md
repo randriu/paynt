@@ -100,6 +100,7 @@ Options for model checking:
 - ``--precision FLOAT``: the precision of model checking MDPs (and conditional properties) [default: 1e-4]
 - ``--dtmc-precision FLOAT``: the precision of model checking Markov chains [default: 1e-6]
 - ``--sound``: decides only by verdicts that Storm's bounds on the model checking results certify, sound up to floating-point rounding: Markov chains are solved directly, a check that the iteration cap stops is refined instead of trusted, and designs that the bounds leave open are reported as undecided (without a design, the answer is then unknown). An optimum is certified within the precision. Supported by AR, CEGIS, hybrid, one-by-one, SMPMC, policy trees and decision trees; conditional properties are trusted to the precision, with a warning; not supported by ``--dtnest``, SAYNT, games and discounted rewards
+- ``--certify``: like ``--sound``, but the bounds of every check come from a Storm certificate (interval iteration with rounding in the sound direction) that Storm checks against the model; a verdict whose certificate is invalid stays open. Only for unbounded reachability probabilities and expected rewards until reaching a target, without negative rewards.
 
 Other options:
 - ``--help``: shows the help message of the PAYNT and aborts

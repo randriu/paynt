@@ -28,8 +28,10 @@ def refuses(engine, reference):
 
 
 def wrong_answer(reference, result, relative_error=0, sound=False):
-    """What is wrong with the result, in a few words, or None if it is right. In sound mode, no answer when designs are left undecided is right too, and
-    the optimum may be missed then."""
+    """What is wrong with the result, in a few words, or None if it is right.
+
+    In sound mode, no answer when designs are left undecided is right too, and the optimum may be missed then.
+    """
     if sound and result.undecided and not result.success:
         return None
     if not reference.feasible:

@@ -96,6 +96,13 @@ def setup_logger(log_path: str | None = None) -> list[logging.Handler]:
     help="decide only by verdicts that Storm's bounds certify (up to floating-point rounding); designs they leave open are reported as undecided",
 )
 @click.option(
+    "--certify",
+    is_flag=True,
+    default=False,
+    panel="Synthesis",
+    help="like --sound, but every bound comes from a Storm certificate that is checked against the model; reachability properties only",
+)
+@click.option(
     "--conditional-algorithm",
     type=click.Choice(list(paynt.specification.property.CONDITIONAL_ALGORITHMS)),
     default="default",
@@ -163,6 +170,7 @@ def paynt_run(
     dtmc_precision: float,
     exact: bool,
     sound: bool,
+    certify: bool,
     conditional_algorithm: str,
     conditional_parameters: str,
     timeout: int | None,
@@ -247,6 +255,7 @@ def paynt_run(
         exact,
         task_kwargs=task_kwargs,
         sound=sound,
+        certify=certify,
         conditional_algorithm=conditional_algorithm,
         dtmc_precision=dtmc_precision,
     )

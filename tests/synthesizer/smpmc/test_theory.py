@@ -190,8 +190,8 @@ def iteration_cap(cap):
 
 
 class TestColoredMdpTheoryIterationCap:
-    """_model_check lets policy iteration decide a check that value iteration stops at the iteration cap, if its value would refute and its lower bound
-    does not show the refutation.
+    """_model_check lets policy iteration decide a check that value iteration stops at the iteration cap, if its value would refute and its lower bound does not
+    show the refutation.
 
     On models/tests/generic-maze, value iteration for R{"steps"}max=?[F "goal"] (~903.9 million) stops at the cap far below the value. On RETRY_LOOP, the
     probability of done is 0.5 or 0.7, and value iteration needs about 100 iterations.

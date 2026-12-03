@@ -46,7 +46,7 @@ def get_synthesizer(
     feature_kind = colored_mdp_factory.feature_kind
     paynt.utils.error_handling.require_sketch_kind_for_conditional(task.specification, feature_kind)
     sound = paynt.specification.property.Property.sound
-    paynt.utils.error_handling.require_sound_specification(task.specification, sound)
+    paynt.utils.error_handling.require_sound_specification(task.specification, sound, paynt.specification.property.Property.certify)
 
     if feature_kind == "pomdp_family":
         # a family-of-POMDPs sketch isn't run through a Synthesizer at all (see e.g.

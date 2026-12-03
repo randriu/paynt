@@ -52,6 +52,8 @@ class Mdp:
             return paynt.utils.conditional.model_check(self, prop, alt)
         formula = prop.formula if not alt else prop.formula_alt
         result = paynt.specification.property.Property.model_check(self.model, formula)
+        if paynt.specification.property.Property.certify:
+            paynt.synthesizer.statistic.Statistic.count_certified_check(paynt.specification.property.Property.certify_result(self.model, formula, result))
         value = result.get_value(self.initial_state)
         bounds = paynt.specification.property.Property.read_bounds(self.model, result, self.initial_state)
         if self.model.is_nondeterministic_model:

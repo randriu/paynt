@@ -45,11 +45,19 @@ class Statistic:
     # reports what it added
     mdp_checks = 0
     mdp_checks_stopped_by_cap = 0
+    # --certify: the checks of this process given a Storm certificate, and those whose certificate was invalid (see Property.model_check)
+    certified_checks = 0
+    invalid_certificates = 0
 
     @classmethod
     def count_mdp_check(cls, stopped_by_cap: bool) -> None:
         cls.mdp_checks += 1
         cls.mdp_checks_stopped_by_cap += stopped_by_cap
+
+    @classmethod
+    def count_certified_check(cls, valid: bool) -> None:
+        cls.certified_checks += 1
+        cls.invalid_certificates += not valid
 
     def __init__(self, synthesizer: paynt.synthesizer.synthesizer.Synthesizer):
 
@@ -93,11 +101,13 @@ class Statistic:
         self.synthesis_timer = paynt.utils.timer.Timer()
         self.status_horizon: float = Statistic.status_period_seconds
         self.mdp_checks_at_start = (Statistic.mdp_checks, Statistic.mdp_checks_stopped_by_cap)
+        self.certified_checks_at_start = (Statistic.certified_checks, Statistic.invalid_certificates)
 
     def start(self, parameter_space: Any) -> None:
         logger.info(f"synthesis initiated, design space: {parameter_space.size_or_order}")
         self.parameter_space_size = parameter_space.size
         self.mdp_checks_at_start = (Statistic.mdp_checks, Statistic.mdp_checks_stopped_by_cap)
+        self.certified_checks_at_start = (Statistic.certified_checks, Statistic.invalid_certificates)
         self.synthesis_timer.start()
         if not self.synthesis_timer_total.running:
             self.synthesis_timer_total.start()
@@ -238,6 +248,13 @@ class Statistic:
         cap = paynt.specification.property.Property.max_minmax_iterations
         return f"MDP checks stopped at the iteration cap ({cap} iterations) before converging: {stopped} of {checks}\n"
 
+    def get_summary_certificates(self) -> str:
+        checks = Statistic.certified_checks - self.certified_checks_at_start[0]
+        if checks == 0:
+            return ""
+        invalid = Statistic.invalid_certificates - self.certified_checks_at_start[1]
+        return f"checks given a Storm certificate: {checks}, invalid certificates: {invalid}\n"
+
     def get_summary_synthesis(self) -> str:
         spec = self.task.specification
         undecided = sum(parameter_space.size for parameter_space in self.synthesizer.undecided)
@@ -282,7 +299,7 @@ class Statistic:
         )
         timing = f"method: {self.synthesizer.method_name}, synthesis time: {round(self.synthesis_timer.time, 2)} s"
 
-        iterations = self.get_summary_iterations() + self.get_summary_iteration_cap()
+        iterations = self.get_summary_iterations() + self.get_summary_iteration_cap() + self.get_summary_certificates()
 
         if self.job_type == "synthesis":
             result = self.get_summary_synthesis()

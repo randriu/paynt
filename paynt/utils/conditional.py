@@ -79,8 +79,11 @@ def model_check(
 
 
 def bounds_of(mdp: paynt.model.model.Mdp, result: Any, capped: bool = True) -> paynt.specification.bounds.Bounds:
-    """Storm's bounds on the value of the initial state of mdp in result. Storm gives a conditional value none: in sound mode, PAYNT trusts the value to the
-    precision Storm was asked for (see Property.sound_conditional_algorithm and paynt.utils.error_handling.warn_about_sound_conditionals)."""
+    """Storm's bounds on the value of the initial state of mdp in result.
+
+    Storm gives a conditional value none: in sound mode, PAYNT trusts the value to the
+    precision Storm was asked for (see Property.sound_conditional_algorithm and paynt.utils.error_handling.warn_about_sound_conditionals).
+    """
     value = result.get_value(mdp.initial_state)
     if not paynt.specification.property.Property.sound or not isinstance(value, float) or math.isinf(value):
         return paynt.specification.property.Property.read_bounds(mdp.model, result, mdp.initial_state, capped=capped)
