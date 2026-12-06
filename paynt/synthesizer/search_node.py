@@ -26,6 +26,8 @@ class ParentInfo:
     # for a multi-property DT specification
     analysis_result: paynt.specification.property_result.MdpSpecificationResult | None = None
     scheduler_choices: Any = None
+    # the best value of the objective a design of the node may have: the parent's best case, else what the parent inherited (None if unknown)
+    objective_bound: Any = None
 
 
 class SearchNode:
@@ -63,7 +65,26 @@ class SearchNode:
         assert self.analysis_result is not None
         cr = self.analysis_result.constraints_result
         pi.constraint_indices = cr.undecided_constraints if cr is not None else []
+        pi.objective_bound = self.parent_info.objective_bound if self.parent_info is not None else None
+        optimality_result = self.analysis_result.optimality_result
+        if isinstance(optimality_result, paynt.specification.property_result.MdpOptimalityResult) and optimality_result.primary is not None:
+            # a decision without a value (see SynthesizerAR.check_conditional_objective) has no best case
+            best_case = optimality_result.primary.optimistic_value
+            if best_case is not None:
+                pi.objective_bound = best_case
         return pi
+
+    @staticmethod
+    def objective_bound(nodes: list[SearchNode], minimizing: bool) -> Any:
+        """The best value of the objective a design of the nodes may have, None if unknown for one of them (see ParentInfo.objective_bound)."""
+        bounds: list[Any] = []
+        for node in nodes:
+            if node.parent_info is None or node.parent_info.objective_bound is None:
+                return None
+            bounds.append(node.parent_info.objective_bound)
+        if not bounds:
+            return None
+        return min(bounds) if minimizing else max(bounds)
 
     def split(self, splitter: int, suboptions: list[list[int]]) -> list[SearchNode]:
         """Split self.parameter_space into subspaces and wrap each as a fresh child node of the same concrete type as self (so DtSearchNode/PolicyTreeNode

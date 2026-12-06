@@ -1,4 +1,5 @@
 #include "Counterexample.h"
+#include "SoundBounds.h"
 
 #include <storm/storage/BitVector.h>
 #include <storm/exceptions/InvalidArgumentException.h>
@@ -253,7 +254,8 @@ namespace synthesis {
         std::vector<StateType> const& mdp_quotient_state_map,
         std::vector<std::vector<std::pair<StateType,ValueType>>> & matrix_subdtmc,
         storm::models::sparse::StateLabeling & labeling_subdtmc,
-        std::unordered_map<std::string,storm::models::sparse::StandardRewardModel<ValueType>> & reward_models_subdtmc
+        std::unordered_map<std::string,storm::models::sparse::StandardRewardModel<ValueType>> & reward_models_subdtmc,
+        bool sound
         ) {
 
         // Get DTMC info
@@ -281,14 +283,14 @@ namespace synthesis {
         labeling_subdtmc.addLabelToState(this->target_label, sink_state_true);
 
         // Map MDP bounds onto the state space of a quotient MDP
-        bool have_bounds = mdp_bounds != NULL;
+        std::vector<ValueType> const* mdp_values = frontierValues(mdp_bounds, this->formula_safety[formula_index], sound);
+        bool have_bounds = mdp_values != NULL;
         std::vector<ValueType> quotient_mdp_bounds;
         if(have_bounds) {
-            auto const& mdp_values = mdp_bounds->getValueVector();
             quotient_mdp_bounds.resize(this->quotient_mdp.getNumberOfStates());
-            uint64_t mdp_states = mdp_values.size();
+            uint64_t mdp_states = mdp_values->size();
             for(StateType state = 0; state < mdp_states; state++) {
-                quotient_mdp_bounds[mdp_quotient_state_map[state]] = mdp_values[state];
+                quotient_mdp_bounds[mdp_quotient_state_map[state]] = (*mdp_values)[state];
             }
         }
 
@@ -342,7 +344,9 @@ namespace synthesis {
         storm::models::sparse::StateLabeling const& labeling_subdtmc,
         std::unordered_map<std::string,storm::models::sparse::StandardRewardModel<ValueType>> & reward_models_subdtmc,
         std::vector<StateType> const& to_expand,
-        storm::Environment const& env
+        storm::Environment const& env,
+        bool sound,
+        bool certify
     ) {
         
         // Get DTMC info
@@ -401,7 +405,8 @@ namespace synthesis {
         // Construct MC task
         bool onlyInitialStatesRelevant = false;
         storm::modelchecker::CheckTask<storm::logic::Formula, ValueType> task(*(this->formula_modified[index]), onlyInitialStatesRelevant);
-        if(this->hint_result != NULL) {
+        // Storm starts value iteration from a hint, which can lie on the wrong side of the value for the bounds to hold
+        if(this->hint_result != NULL && !sound) {
             // Add hints from previous wave
             storm::modelchecker::ExplicitModelCheckerHint<ValueType> hint;
             hint.setComputeOnlyMaybeStates(false);
@@ -417,11 +422,9 @@ namespace synthesis {
         storm::modelchecker::ExplicitQuantitativeCheckResult<ValueType>& result = this->hint_result->template asExplicitQuantitativeCheckResult<ValueType>();
 
         // the formulae have no bound, so the comparison comes from the caller
-        ValueType value = result[initial_state];
-        if(this->formula_safety[index]) {
-            return strict ? value < formula_bound : value <= formula_bound;
-        }
-        return strict ? value > formula_bound : value >= formula_bound;
+        return maySatisfyCertified(
+            env, subdtmc, *(this->formula_modified[index]), result, initial_state, this->formula_safety[index], formula_bound, strict, sound, certify
+        );
     }
 
     template <typename ValueType, typename StateType>
@@ -431,9 +434,11 @@ namespace synthesis {
         bool strict,
         std::shared_ptr<storm::modelchecker::ExplicitQuantitativeCheckResult<ValueType> const> mdp_bounds,
         std::vector<StateType> const& mdp_quotient_state_map,
-        storm::Environment const& env
+        storm::Environment const& env,
+        bool certify
         ) {
         this->timer_conflict.start();
+        bool sound = env.solver().isForceSoundness();
 
         // Clear hint result
         this->hint_result = NULL;
@@ -446,7 +451,7 @@ namespace synthesis {
         storm::models::sparse::StateLabeling labeling_subdtmc(dtmc_states+2);
         std::unordered_map<std::string, storm::models::sparse::StandardRewardModel<ValueType>> reward_models_subdtmc;
         this->prepareSubdtmc(
-            formula_index, mdp_bounds, mdp_quotient_state_map, matrix_subdtmc, labeling_subdtmc, reward_models_subdtmc
+            formula_index, mdp_bounds, mdp_quotient_state_map, matrix_subdtmc, labeling_subdtmc, reward_models_subdtmc, sound
         );
 
         // Explore subDTMCs wave by wave
@@ -461,7 +466,7 @@ namespace synthesis {
         while(true) {
             bool satisfied = this->expandAndCheck(
                 formula_index, formula_bound, strict, matrix_subdtmc, labeling_subdtmc,
-                reward_models_subdtmc, this->wave_states[wave], env
+                reward_models_subdtmc, this->wave_states[wave], env, sound, certify
             );
             // std::cout << "[storm] wave " << wave << "/" << wave_last << " : " << satisfied << std::endl;
             if(!satisfied) {

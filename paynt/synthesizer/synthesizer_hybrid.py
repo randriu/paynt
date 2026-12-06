@@ -103,6 +103,7 @@ class SynthesizerHybrid(paynt.synthesizer.synthesizer_ar.SynthesizerAR, paynt.sy
         self.stage_control = StageControl(node.parameter_space.size)
         while nodes:
             if self.resource_limit_reached():
+                self.stop_with_unexplored(nodes)
                 break
 
             # initiate AR analysis

@@ -118,14 +118,12 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
                 raise theory.failure
             if result == z3.unsat:
                 break
-            if self._time_is_up():
-                logger.info("time limit reached, aborting...")
+            if self._time_is_up() or (result == z3.unknown and solver.reason_unknown() in _TIMEOUT_REASONS):
+                self.stop_at_limit("time")
                 break
             if result == z3.unknown:
-                if solver.reason_unknown() in _TIMEOUT_REASONS:
-                    logger.info("time limit reached, aborting...")
-                else:
-                    logger.warning(f"SMPMC returned unknown: {solver.reason_unknown()}")
+                logger.warning(f"SMPMC returned unknown: {solver.reason_unknown()}")
+                self.stopped_by = f"Z3 giving up ({solver.reason_unknown()})"
                 break
 
             assignment = encoding.extract_assignment(solver.model(), node.parameter_space, self.forall_parameters)
@@ -136,13 +134,18 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
                 self.best_assignment = assignment
                 break
 
+            improves: bool | None
             if self.forall_parameters:
                 value, exact = self._worst_case_of(theory, assignment, policy_parameters, optimality)
+                improves = optimality.improves_optimum(value)
             else:
-                value, exact = self._value_of(assignment), True
+                result = self.colored_mdp.build_assignment(assignment).model_check_property(self.prop)
+                value, exact, improves = result.guaranteed_value, True, result.improves_optimum
+                if improves is None:
+                    # sound mode: the bounds leave open whether it improves the optimum
+                    self.record_undecided(assignment)
             # Record the witness as the new optimum if it beats the threshold, and exclude it from Z3's search if its value is final (`exact`).
             # A robust witness's value may be just a bound on its worst case, so it can still turn out better: do not exclude it then.
-            improves = optimality.improves_optimum(value)
             # new optimum: record it and tighten the threshold
             if improves:
                 self.best_assignment = assignment
@@ -162,7 +165,13 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
                 # otherwise just add the new exclusion to the current solver
                 solver.add(exclusions[-1])
 
-        self.explored = node.parameter_space.size
+        for parameter_space in theory.undecided.values():
+            self.record_undecided(parameter_space)
+        if theory.policy_iteration_checks:
+            logger.info(f"policy iteration decided {theory.policy_iteration_checks} of {theory.mc_calls} checks: value iteration stopped at the iteration cap")
+        if self.stopped_by is None:
+            # SMPMC does not count what it rules out on the way
+            self.explored = node.parameter_space.size
         return self.best_assignment
 
     def _time_is_up(self) -> bool:
@@ -208,10 +217,9 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
             value=result.value,
             assignment=result.assignment,
             selected_choices=result.selected_choices,
+            undecided=result.undecided,
+            stopped_by=result.stopped_by,
+            optimum_bounds=result.optimum_bounds,
             robust_assignment=self.robust_assignment,
             robust_verified=robust_verified,
         )
-
-    def _value_of(self, assignment: paynt.parameter_space.parameter_space.ParameterSpace) -> Any:
-        model = self.colored_mdp.build_assignment(assignment)
-        return model.model_check_property(self.prop).value

@@ -55,7 +55,13 @@ class ConflictGeneratorDtmc:
 
             assert node.mdp is not None
             conflict = self.counterexample_generator.construct_conflict(
-                index, threshold, strict, bounds, node.mdp.underlying_mdp_state_map, env=paynt.specification.property.Property.environment
+                index,
+                threshold,
+                strict,
+                bounds,
+                node.mdp.underlying_mdp_state_map,
+                env=paynt.specification.property.Property.environment,
+                certify=paynt.specification.property.Property.certify,
             )
             conflicts.append(conflict)
 

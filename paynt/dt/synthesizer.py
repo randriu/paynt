@@ -53,7 +53,9 @@ def _run_dt_map_scheduler(
 
     simplify_tree(dt_synthesizer.best_tree, dt_synthesizer.colored_mdp.feature_info)
 
-    return paynt.dt.result.DtResult(success=dt_synthesizer.best_tree is not None, value=dt_synthesizer.best_tree_value, tree=dt_synthesizer.best_tree)
+    return paynt.dt.result.DtResult(
+        success=dt_synthesizer.best_tree is not None, value=dt_synthesizer.best_tree_value, tree=dt_synthesizer.best_tree, undecided=dt_synthesizer.undecided
+    )
 
 
 def _run_dtpaynt(
@@ -64,7 +66,9 @@ def _run_dtpaynt(
 
     simplify_tree(dt_synthesizer.best_tree, dt_synthesizer.colored_mdp.feature_info)
 
-    return paynt.dt.result.DtResult(success=dt_synthesizer.best_tree is not None, value=dt_synthesizer.best_tree_value, tree=dt_synthesizer.best_tree)
+    return paynt.dt.result.DtResult(
+        success=dt_synthesizer.best_tree is not None, value=dt_synthesizer.best_tree_value, tree=dt_synthesizer.best_tree, undecided=dt_synthesizer.undecided
+    )
 
 
 class DtSynthesizer:
@@ -93,6 +97,8 @@ class DtSynthesizer:
         self.colored_mdp_factory = colored_mdp_factory
         self.task = task
         self.method = method
+        # sound mode: the trees whose verdict the bounds leave open, from every depth tried (see Synthesizer.record_undecided)
+        self.undecided: list[Any] = []
         # build_task is Optional at the type level (a factory can be constructed before its DtTask is known),
         # but DtSynthesizer always needs one already attached by construction time.
         assert colored_mdp_factory.build_task is not None
@@ -134,6 +140,7 @@ class DtSynthesizer:
         self.colored_mdp = self.colored_mdp_factory.reset_tree(depth, general=(self.method != "ar"))
         synthesizer = make_inner_synthesizer(self.method, self.colored_mdp, self.task)
         synthesizer.synthesize(keep_optimum=True, timeout=timeout)
+        self.undecided += synthesizer.undecided
         if synthesizer.best_assignment is not None:
             info = cast(paynt.dt._utils.DtInfo, self.colored_mdp.feature_info)
             info.decision_tree.root.associate_assignment(synthesizer.best_assignment)
@@ -187,6 +194,7 @@ class DtSynthesizer:
             synthesizer.stat.finished_synthesis()
             synthesizer.stat.print()
             synthesizer.synthesis_timer = None
+            self.undecided += synthesizer.undecided
 
             best_assignment = synthesizer.best_assignment
 
@@ -313,4 +321,4 @@ class DtSynthesizer:
         time_total = round(paynt.utils.timer.GlobalTimer.read(), 2)
         logger.info(f"synthesis finished after {time_total} seconds")
 
-        return paynt.dt.result.DtResult(success=self.best_tree is not None, value=self.best_tree_value, tree=self.best_tree)
+        return paynt.dt.result.DtResult(success=self.best_tree is not None, value=self.best_tree_value, tree=self.best_tree, undecided=self.undecided)

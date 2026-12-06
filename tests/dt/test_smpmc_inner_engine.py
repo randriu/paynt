@@ -285,7 +285,7 @@ class TestConflictsOnTrees:
                 extension = parameter_space.copy()
                 for p in range(parameter_space.num_parameters):
                     extension.parameter_set_options(p, [fixed[p] if p in conflict else rng.choice(parameter_space.parameter_options(p))])
-                result = theory._model_check(colored_mdp.build_assignment(extension), alt=(polarity is False))
+                result = theory._model_check(colored_mdp.build_assignment(extension), polarity, several_designs=False)
                 assert result.sat is not polarity, f"extension of conflict {sorted(conflict)} is not refuted"
         assert smaller > 0, "no refutation had a conflict smaller than the fixed parameters: the check proves nothing about minimization"
 

@@ -29,6 +29,8 @@ class MdpFamilyResult:
         self.game_policy: list[int | None] | None = None
         self.parameter_selection: list[list[int]] | None = None
         self.splitter: int | None = None
+        # sound mode: a single member whose verdict the bounds leave open
+        self.undecided = False
 
 
 class PolicyTreeSynthesizer(paynt.synthesizer.synthesizer.Synthesizer):
@@ -77,15 +79,16 @@ class PolicyTreeSynthesizer(paynt.synthesizer.synthesizer.Synthesizer):
         policy_result = mdp.model_check_property(prop, alt=True)
         assert self.stat is not None
         self.stat.iteration(mdp)
-        return policy_result.sat
+        return policy_result.sat is True
 
-    def solve_singleton(self, node: PolicyTreeNode, prop: paynt.specification.property.Property) -> list[int | None] | bool:
+    def solve_singleton(self, node: PolicyTreeNode, prop: paynt.specification.property.Property) -> list[int | None] | bool | None:
+        """:return: a policy that satisfies prop, False if there is none, None if that is undecided (sound mode)"""
         assert node.mdp is not None
         assert self.stat is not None
         result = node.mdp.model_check_property(prop)
         self.stat.iteration(node.mdp)
         if not result.sat:
-            return False
+            return result.sat
         assert result.result.has_scheduler()
         return paynt.mdp_family._utils.scheduler_to_policy(self.colored_mdp, result.result.get_scheduler(), node.mdp)
 
@@ -132,7 +135,7 @@ class PolicyTreeSynthesizer(paynt.synthesizer.synthesizer.Synthesizer):
             return False
         assert self.stat is not None
         self.stat.iteration(mdp)
-        return mdp.model_check_property(prop, alt=True).sat
+        return mdp.model_check_property(prop, alt=True).sat is True
 
     def state_to_choice_to_parameter_selection(self, state_to_choice: list[int | None]) -> tuple[Any, list[list[int]]]:
         if self.task.discard_unreachable_choices:
@@ -157,6 +160,7 @@ class PolicyTreeSynthesizer(paynt.synthesizer.synthesizer.Synthesizer):
 
         if node.parameter_space.size == 1:
             mdp_family_result.policy = self.solve_singleton(node, prop)
+            mdp_family_result.undecided = mdp_family_result.policy is None
             return mdp_family_result
 
         if node.candidate_policy is None:
@@ -176,7 +180,7 @@ class PolicyTreeSynthesizer(paynt.synthesizer.synthesizer.Synthesizer):
         mdp_result = node.mdp.model_check_property(prop)
         self.stat.iteration(node.mdp)
         # logger.debug("primary-primary direction solved, value is {}".format(mdp_value))
-        if not mdp_result.sat:
+        if mdp_result.sat is False:
             mdp_family_result.policy = False
             return mdp_family_result
 
@@ -309,6 +313,11 @@ class PolicyTreeSynthesizer(paynt.synthesizer.synthesizer.Synthesizer):
             result = self.verify_parameter_space(node, game_solver, prop)
             node.candidate_policy = None
 
+            if result.undecided:
+                self.explore(node.parameter_space)
+                self.record_undecided(node.parameter_space)
+                node.undecided = True
+                continue
             if result.policy is not None:
                 self.explore(node.parameter_space)
                 if node != policy_tree.root:
@@ -352,7 +361,7 @@ class PolicyTreeSynthesizer(paynt.synthesizer.synthesizer.Synthesizer):
         evaluations = []
         for node in policy_tree.collect_leaves():
             policy: Policy | None
-            if node.sat:
+            if node.sat is True:
                 assert node.policy_index is not None
                 policy = policy_tree.policies[node.policy_index]
             else:
@@ -366,7 +375,7 @@ class PolicyTreeSynthesizer(paynt.synthesizer.synthesizer.Synthesizer):
     def run(self, optimum_threshold: Any = None) -> paynt.mdp_family.result.PolicyTreeResult:
         evaluations = self.evaluate()
         success = len(evaluations) > 0 and all(evaluation.sat for evaluation in evaluations)
-        return paynt.mdp_family.result.PolicyTreeResult(success, policy_tree=self.policy_tree)
+        return paynt.mdp_family.result.PolicyTreeResult(success, policy_tree=self.policy_tree, undecided=list(self.undecided))
 
     def export_evaluation_result(self, evaluations: list[Any], export_filename_base: str) -> None:
         import json

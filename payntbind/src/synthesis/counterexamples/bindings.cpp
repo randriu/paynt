@@ -17,7 +17,8 @@ void bindings_counterexamples(py::module& m) {
         .def("prepare_dtmc", &synthesis::CounterexampleGenerator<>::prepareDtmc, py::arg("dtmc"), py::arg("quotient_state_map"))
         .def(
             "construct_conflict", &synthesis::CounterexampleGenerator<>::constructConflict,
-            py::arg("formula_index"), py::arg("formula_bound"), py::arg("strict"), py::arg("mdp_bounds"), py::arg("mdp_quotient_state_map"), py::arg("env")
+            py::arg("formula_index"), py::arg("formula_bound"), py::arg("strict"), py::arg("mdp_bounds"), py::arg("mdp_quotient_state_map"), py::arg("env"),
+            py::arg("certify") = false
         )
         .def("print_profiling", &synthesis::CounterexampleGenerator<>::printProfiling)
         ;
@@ -36,7 +37,8 @@ void bindings_counterexamples(py::module& m) {
         .def("prepare_mdp", &synthesis::CounterexampleGeneratorMdp<>::prepareMdp)
         .def(
             "construct_conflict", &synthesis::CounterexampleGeneratorMdp<>::constructConflict,
-            py::arg("formula_index"), py::arg("formula_bound"), py::arg("strict"), py::arg("mdp_bounds"), py::arg("mdp_quotient_state_map"), py::arg("env")
+            py::arg("formula_index"), py::arg("formula_bound"), py::arg("strict"), py::arg("mdp_bounds"), py::arg("mdp_quotient_state_map"), py::arg("env"),
+            py::arg("certify") = false
         )
         ;
 }

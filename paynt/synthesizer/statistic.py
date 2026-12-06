@@ -6,6 +6,7 @@ import stormpy
 
 import paynt.utils.timer
 import paynt.model.model
+import paynt.specification.property
 
 if TYPE_CHECKING:
     # synthesizer.py imports this module (for Statistic itself), so only import it for annotations to avoid
@@ -40,6 +41,23 @@ class Statistic:
     # parameters
     status_period_seconds = 3
     synthesis_timer_total = paynt.utils.timer.Timer()
+    # the MDP checks of this process, and those that value iteration stopped at the iteration cap before it converged (see Property.read_bounds); a run
+    # reports what it added
+    mdp_checks = 0
+    mdp_checks_stopped_by_cap = 0
+    # --certify: the checks of this process given a Storm certificate, and those whose certificate was invalid (see Property.model_check)
+    certified_checks = 0
+    invalid_certificates = 0
+
+    @classmethod
+    def count_mdp_check(cls, stopped_by_cap: bool) -> None:
+        cls.mdp_checks += 1
+        cls.mdp_checks_stopped_by_cap += stopped_by_cap
+
+    @classmethod
+    def count_certified_check(cls, valid: bool) -> None:
+        cls.certified_checks += 1
+        cls.invalid_certificates += not valid
 
     def __init__(self, synthesizer: paynt.synthesizer.synthesizer.Synthesizer):
 
@@ -82,10 +100,14 @@ class Statistic:
         self.parameter_space_size: int | None = None
         self.synthesis_timer = paynt.utils.timer.Timer()
         self.status_horizon: float = Statistic.status_period_seconds
+        self.mdp_checks_at_start = (Statistic.mdp_checks, Statistic.mdp_checks_stopped_by_cap)
+        self.certified_checks_at_start = (Statistic.certified_checks, Statistic.invalid_certificates)
 
     def start(self, parameter_space: Any) -> None:
         logger.info(f"synthesis initiated, design space: {parameter_space.size_or_order}")
         self.parameter_space_size = parameter_space.size
+        self.mdp_checks_at_start = (Statistic.mdp_checks, Statistic.mdp_checks_stopped_by_cap)
+        self.certified_checks_at_start = (Statistic.certified_checks, Statistic.invalid_certificates)
         self.synthesis_timer.start()
         if not self.synthesis_timer_total.running:
             self.synthesis_timer_total.start()
@@ -218,16 +240,51 @@ class Statistic:
             iterations += f"{type_stats}\n"
         return iterations
 
+    def get_summary_iteration_cap(self) -> str:
+        checks = Statistic.mdp_checks - self.mdp_checks_at_start[0]
+        stopped = Statistic.mdp_checks_stopped_by_cap - self.mdp_checks_at_start[1]
+        if stopped == 0:
+            return ""
+        cap = paynt.specification.property.Property.max_minmax_iterations
+        return f"MDP checks stopped at the iteration cap ({cap} iterations) before converging: {stopped} of {checks}\n"
+
+    def get_summary_certificates(self) -> str:
+        checks = Statistic.certified_checks - self.certified_checks_at_start[0]
+        if checks == 0:
+            return ""
+        invalid = Statistic.invalid_certificates - self.certified_checks_at_start[1]
+        return f"checks given a Storm certificate: {checks}, invalid certificates: {invalid}\n"
+
+    @staticmethod
+    def rounded(value: Any) -> Any:
+        return value if isinstance(value, stormpy.Rational) else round(value, 6)
+
     def get_summary_synthesis(self) -> str:
         spec = self.task.specification
+        undecided = sum(parameter_space.size for parameter_space in self.synthesizer.undecided)
+        undecided_line = f"\nundecided designs (sound model checking could not decide them): {undecided}" if undecided else ""
+        stopped_by = self.synthesizer.stopped_by
+        bounds = self.synthesizer.optimum_bounds()
         if spec.optimality is not None and spec.optimality.optimum is not None:
-            if isinstance(spec.optimality.optimum, stormpy.Rational):
-                optimum = spec.optimality.optimum
-            else:
-                optimum = round(spec.optimality.optimum, 6)
-            return f"optimum: {optimum}"
-        feasible = "yes" if self.synthesized_assignment is not None else "no"
-        return f"feasible: {feasible}"
+            optimum = self.rounded(spec.optimality.optimum)
+            if stopped_by is None:
+                return f"optimum: {optimum}{undecided_line}"
+            known = ""
+            if bounds is not None and bounds.lower is not None and bounds.upper is not None:
+                known = f"; the optimum is between {self.rounded(bounds.lower)} and {self.rounded(bounds.upper)}"
+            return f"optimum: {optimum} (search stopped by {stopped_by}, not proven optimal{known}){undecided_line}"
+        if self.synthesized_assignment is not None:
+            feasible = "yes"
+        elif stopped_by is not None:
+            known = ""
+            if bounds is not None and bounds.lower is not None:
+                known = f"; the optimum, if there is one, is at least {self.rounded(bounds.lower)}"
+            elif bounds is not None and bounds.upper is not None:
+                known = f"; the optimum, if there is one, is at most {self.rounded(bounds.upper)}"
+            feasible = f"unknown (search stopped by {stopped_by}{known})"
+        else:
+            feasible = "unknown" if undecided else "no"
+        return f"feasible: {feasible}{undecided_line}"
 
     def get_summary_evaluation(self) -> str:
         import paynt.synthesizer.synthesizer
@@ -237,7 +294,10 @@ class Statistic:
         members_sat = sum([evaluation.parameter_space.size for evaluation in self.evaluations if evaluation.sat])
         members_total = self.colored_mdp.parameter_space.size
         members_sat_percentage = int(round(members_sat / members_total * 100, 0))
-        return f"satisfied {members_sat}/{members_total} members ({members_sat_percentage}%)"
+        undecided = sum(parameter_space.size for parameter_space in self.synthesizer.undecided)
+        undecided_text = f", {undecided} undecided (sound model checking could not decide them)" if undecided else ""
+        stopped_text = f", evaluation stopped by {self.synthesizer.stopped_by}" if self.synthesizer.stopped_by is not None else ""
+        return f"satisfied {members_sat}/{members_total} members ({members_sat_percentage}%){undecided_text}{stopped_text}"
 
     def get_summary(self) -> str:
         specification = self.get_summary_specification()
@@ -255,7 +315,7 @@ class Statistic:
         )
         timing = f"method: {self.synthesizer.method_name}, synthesis time: {round(self.synthesis_timer.time, 2)} s"
 
-        iterations = self.get_summary_iterations()
+        iterations = self.get_summary_iterations() + self.get_summary_iteration_cap() + self.get_summary_certificates()
 
         if self.job_type == "synthesis":
             result = self.get_summary_synthesis()

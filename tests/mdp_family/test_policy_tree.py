@@ -2,6 +2,7 @@ import pytest
 
 import paynt.mdp_family
 import paynt.mdp_family._utils
+import paynt.mdp_family.policy_tree_synthesizer
 import paynt.parser.sketch
 
 from tests.helpers.models import get_sketch_paths
@@ -86,3 +87,19 @@ def test_the_satisfied_members_are_those_of_the_reference(project, sketch_name, 
             assert satisfies(colored_mdp, prop, member, evaluation.policy[0]), str(member)
             satisfied.add(str(member))
     assert satisfied == {str(design) for design in Reference(sketch_path, [prop_text]).feasible}
+
+
+def test_members_left_undecided_are_a_leaf_of_their_own(mdp_family_avoid_8_2_easy, monkeypatch, caplog):
+    """Sound mode: members whose verdict the bounds leave open are neither satisfied nor unsatisfied."""
+    caplog.set_level("INFO")
+    synthesizer = paynt.mdp_family.PolicyTreeSynthesizer(mdp_family_avoid_8_2_easy.colored_mdp, mdp_family_avoid_8_2_easy.task)
+    undecided = paynt.mdp_family.policy_tree_synthesizer.MdpFamilyResult()
+    undecided.undecided = True
+    monkeypatch.setattr(synthesizer, "verify_parameter_space", lambda node, game_solver, prop: undecided)
+
+    result = synthesizer.run()
+
+    assert not result.success
+    assert sum(parameter_space.size for parameter_space in result.undecided) == mdp_family_avoid_8_2_easy.colored_mdp.parameter_space.size
+    assert [evaluation.sat for evaluation in synthesizer.stat.evaluations] == [None]
+    assert "undecided (sound model checking could not decide them)" in caplog.text

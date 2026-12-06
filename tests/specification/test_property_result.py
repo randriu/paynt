@@ -1,4 +1,13 @@
+import math
+
+import pytest
+import stormpy
+
+import paynt.specification.property
 import paynt.specification.property_result
+from paynt.specification.bounds import Bounds, Uncertainty
+
+from tests.helpers.models import load_sketch
 
 
 class _FakeConstraintResult:
@@ -11,6 +20,7 @@ class _FakeOptimalityResult:
     def __init__(self, improves_optimum=None, value=None, can_improve=None, primary_selection=None):
         self.improves_optimum = improves_optimum
         self.value = value
+        self.guaranteed_value = value
         # improves_optimum and value are read by accepting_dtmc, can_improve by undecided_results
         self.can_improve = can_improve
         self.primary_selection = primary_selection
@@ -84,3 +94,88 @@ class TestUndecidedResults:
         spec_result = _spec_result(constraint_sats=[True], optimality_result=opt)
         assert spec_result.undecided_results() == [opt]
         assert spec_result.undecided_results() == [spec_result.undecided_result()]
+
+
+class TestBoundsOfChecks:
+    """Storm's bounds on real checks of models/tests/generic-maze, and whether they certify the verdict."""
+
+    @staticmethod
+    def maze():
+        factory, task = load_sketch("tests/generic-maze")
+        colored_mdp = factory.build()
+        mdp, _selected_choices = colored_mdp.build(colored_mdp.parameter_space)
+        return colored_mdp, task.specification.optimality, mdp
+
+    def test_a_best_case_stopped_by_the_cap_could_wrongly_rule_out_designs(self):
+        """R{"steps"}max is ~903.9 million, value iteration stops at the cap far below 1 million: no design seems to improve on it."""
+        _colored_mdp, _prop, mdp = self.maze()
+        prop = paynt.specification.property.construct_reward_property("steps", minimizing=False, target_label="goal")
+        prop.update_optimum(1e6)
+
+        result = mdp.model_check_property(prop)
+
+        assert result.bounds.stopped_by_cap and result.bounds.upper is None
+        assert result.bounds.lower <= result.value < 1e6
+        assert (result.improves_optimum, result.improves_uncertainty) == (False, Uncertainty.CAP)
+
+    def test_a_converged_best_case_is_certified(self):
+        _colored_mdp, prop, mdp = self.maze()
+        prop.update_optimum(10)
+
+        result = mdp.model_check_property(prop)
+
+        assert result.bounds.lower <= result.value <= result.bounds.upper
+        assert result.improves_optimum is True and result.improves_uncertainty is None
+
+    def test_the_default_solver_for_a_design_gives_no_upper_bound(self):
+        colored_mdp, prop, _mdp = self.maze()
+        design = colored_mdp.build_assignment(colored_mdp.parameter_space.pick_any())
+        prop.update_optimum(math.inf)
+
+        result = design.model_check_property(prop)
+
+        assert result.bounds.upper is None and not result.bounds.stopped_by_cap
+        assert (result.improves_optimum, result.improves_uncertainty) == (True, Uncertainty.NO_BOUNDS)
+
+
+def _property(text):
+    return paynt.specification.property.construct_specification(stormpy.parse_properties(text)).all_properties()[0]
+
+
+class TestSoundVerdicts:
+    """In sound mode a verdict the bounds leave open is None."""
+
+    @pytest.fixture(autouse=True)
+    def sound(self, monkeypatch):
+        monkeypatch.setattr(paynt.specification.property.Property, "sound", True)
+
+    @pytest.mark.parametrize(
+        "lower, upper, sat",
+        [(0.51, 0.53, True), (0.47, 0.49, False), (0.49, 0.53, None), (0.51, None, True), (None, 0.53, None), (0.5, 0.5, True)],
+    )
+    def test_a_constraint(self, lower, upper, sat):
+        prop = _property('P>=0.5 [F "goal"]')
+        value = 0.5 if lower == upper else 0.52 if sat is not False else 0.48
+        result = paynt.specification.property_result.PropertyResult(prop, object(), value, bounds=Bounds(lower, upper))
+        assert result.sat is sat
+
+    def test_the_default_mode_decides_by_the_value(self, monkeypatch):
+        monkeypatch.setattr(paynt.specification.property.Property, "sound", False)
+        prop = _property('P>=0.5 [F "goal"]')
+        result = paynt.specification.property_result.PropertyResult(prop, object(), 0.50005, bounds=Bounds(0.49995, 0.50015))
+        assert result.sat is True and result.sat_uncertainty is Uncertainty.PRECISION
+
+    def test_guaranteed_and_optimistic_values(self):
+        maximizing = paynt.specification.property_result.PropertyResult(_property('Pmax=? [F "goal"]'), object(), 0.52, bounds=Bounds(0.51, 0.53))
+        minimizing = paynt.specification.property_result.PropertyResult(_property('Pmin=? [F "goal"]'), object(), 0.52, bounds=Bounds(0.51, 0.53))
+        assert (maximizing.guaranteed_value, maximizing.optimistic_value) == (0.51, 0.53)
+        assert (minimizing.guaranteed_value, minimizing.optimistic_value) == (0.53, 0.51)
+
+    def test_an_improvement_is_certified_beyond_the_width_of_converged_bounds(self):
+        prop = _property('Pmax=? [F "goal"]')
+        prop.update_optimum(0.5)
+        # the margin is 2 * 1e-4: a design whose bounds are within it of the optimum does not improve on it, one above it does
+        within = paynt.specification.property_result.PropertyResult(prop, object(), 0.50015, bounds=Bounds(0.5001, 0.5002))
+        above = paynt.specification.property_result.PropertyResult(prop, object(), 0.5004, bounds=Bounds(0.5003, 0.5005))
+        straddling = paynt.specification.property_result.PropertyResult(prop, object(), 0.5003, bounds=Bounds(0.5001, 0.5005))
+        assert (within.improves_optimum, above.improves_optimum, straddling.improves_optimum) == (False, True, None)

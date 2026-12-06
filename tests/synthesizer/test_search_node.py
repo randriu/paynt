@@ -1,4 +1,7 @@
+import types
+
 import paynt.parameter_space.parameter_space
+import paynt.specification.property_result
 import paynt.synthesizer.search_node
 
 
@@ -15,6 +18,36 @@ class _FakeConstraintsResult:
 
 class _FakeAnalysisResult:
     constraints_result = _FakeConstraintsResult()
+    optimality_result = None
+
+
+def _analysis_result_with_best_case(best_case):
+    analysis_result = _FakeAnalysisResult()
+    primary = types.SimpleNamespace(optimistic_value=best_case)
+    analysis_result.optimality_result = paynt.specification.property_result.MdpOptimalityResult(None, primary=primary)  # type: ignore[arg-type]
+    return analysis_result
+
+
+def test_a_node_inherits_the_last_best_case_of_the_objective_known():
+    root = paynt.synthesizer.search_node.SearchNode(_parameter_space_with_two_binary_parameters())
+    root.analysis_result = _analysis_result_with_best_case(2.0)
+    children = root.split(0, [[0], [1]])
+    assert children[0].parent_info.objective_bound == 2.0
+    # a decision without a value has no best case
+    children[0].analysis_result = _analysis_result_with_best_case(None)
+    grandchildren = children[0].split(1, [[0], [1]])
+    assert grandchildren[0].parent_info.objective_bound == 2.0
+
+
+def test_the_bound_of_several_nodes_is_the_best_one_unless_one_is_unknown():
+    root = paynt.synthesizer.search_node.SearchNode(_parameter_space_with_two_binary_parameters())
+    root.analysis_result = _analysis_result_with_best_case(2.0)
+    left, right = root.split(0, [[0], [1]])
+    right.analysis_result = _analysis_result_with_best_case(3.0)
+    nodes = [left, *right.split(1, [[0], [1]])]
+    assert paynt.synthesizer.search_node.SearchNode.objective_bound(nodes, minimizing=True) == 2.0
+    assert paynt.synthesizer.search_node.SearchNode.objective_bound(nodes, minimizing=False) == 3.0
+    assert paynt.synthesizer.search_node.SearchNode.objective_bound([*nodes, root], minimizing=True) is None
 
 
 class TestSearchNode:
