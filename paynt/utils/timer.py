@@ -1,8 +1,12 @@
 from __future__ import annotations
 
-import time
-import psutil
+import contextlib
 import os
+import signal
+import time
+from collections.abc import Generator
+
+import psutil
 
 import logging
 
@@ -83,3 +87,35 @@ class GlobalMemoryLimit:
         process = psutil.Process(os.getpid())
         allocated_mb = process.memory_info().rss / (1024 * 1024)
         return cls.memory_limit_mb is not None and allocated_mb > cls.memory_limit_mb
+
+
+class Interrupt:
+    """SIGINT (e.g. Ctrl+C) while catching it: the first one asks the search to stop at its next check, as at a time limit, and to report what it has found; a
+    second one aborts at once (KeyboardInterrupt). Outside catching, SIGINT aborts as usual.
+
+    A long computation of Storm or Z3 ends before the search notices.
+    """
+
+    requested = False
+    _catching = False
+
+    @classmethod
+    @contextlib.contextmanager
+    def catching(cls) -> Generator[None]:
+        cls.requested = False
+        cls._catching = True
+        previous = signal.signal(signal.SIGINT, lambda signum, frame: cls.request())
+        try:
+            yield
+        finally:
+            signal.signal(signal.SIGINT, previous)
+            cls._catching = False
+            cls.requested = False
+
+    @classmethod
+    def request(cls) -> None:
+        """Handle SIGINT, also one that another library caught (Z3 during a check): aborts unless it is the first while catching."""
+        if cls.requested or not cls._catching:
+            raise KeyboardInterrupt
+        cls.requested = True
+        logger.warning("SIGINT: stopping the search to report what it has found (a second SIGINT aborts)")

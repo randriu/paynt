@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 
+import paynt.utils.numbers
 from paynt.specification.bounds import Bounds, Uncertainty
 from paynt.specification.property import Property, OptimalityProperty, Specification
 
@@ -21,6 +22,8 @@ class PropertyResult:
         """
         self.result = result
         bounds = bounds if bounds is not None else Bounds()
+        if prop.use_exact:
+            value = paynt.utils.numbers.exact_value(value)
         # only for a Cassandra-derived discounted-reward property, see Property.discount_correction_factor (a float factor, which an exact value would not take)
         if value is not None and prop.discount_factor_correction is not None:
             value = value * prop.discount_correction_factor

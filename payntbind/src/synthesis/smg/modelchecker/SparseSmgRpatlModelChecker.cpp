@@ -24,7 +24,6 @@
 #include <storm/logic/FragmentSpecification.h>
 
 #include "src/synthesis/smg/modelchecker/helper/SparseSmgRpatlHelper.h"
-#include "src/synthesis/smg/modelchecker/helper/SparseNondeterministicGameInfiniteHorizonHelper.h"
 
 namespace synthesis {
 
@@ -261,16 +260,7 @@ namespace synthesis {
 
     template<typename SparseSmgModelType>
     std::unique_ptr<storm::modelchecker::CheckResult> SparseSmgRpatlModelChecker<SparseSmgModelType>::computeLongRunAverageRewards(storm::Environment const& env, storm::modelchecker::CheckTask<storm::logic::LongRunAverageRewardFormula, ValueType> const& checkTask) {
-        auto rewardModel = storm::utility::createFilteredRewardModel(this->getModel(), checkTask);
-        synthesis::SparseNondeterministicGameInfiniteHorizonHelper<ValueType> helper(this->getModel().getTransitionMatrix(), statesOfCoalition);
-        storm::modelchecker::helper::setInformationFromCheckTaskNondeterministic(helper, checkTask, this->getModel());
-        auto values = helper.computeLongRunAverageRewards(env, rewardModel.get());
-
-        std::unique_ptr<storm::modelchecker::CheckResult> result(new storm::modelchecker::ExplicitQuantitativeCheckResult<ValueType>(std::move(values)));
-        if (checkTask.isProduceSchedulersSet()) {
-            result->asExplicitQuantitativeCheckResult<ValueType>().setScheduler(std::make_unique<storm::storage::Scheduler<ValueType>>(helper.extractScheduler()));
-        }
-        return result;
+        STORM_LOG_THROW(false, storm::exceptions::NotImplementedException, "long-run average rewards of games are not supported");
     }
 
     #endif //DISABLE_SMG

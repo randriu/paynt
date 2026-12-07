@@ -62,7 +62,7 @@ class Synthesizer:
             return paynt.synthesizer.synthesizer_hybrid.SynthesizerHybrid(colored_mdp, task)
         if method == "smpmc":
             return paynt.synthesizer.smpmc.SynthesizerSMPMC(colored_mdp, task)
-        raise ValueError("invalid method name")
+        raise paynt.utils.error_handling.InvalidInputError(f"unknown method {method!r}")
 
     search_node_type = paynt.synthesizer.search_node.SearchNode
 
@@ -109,8 +109,15 @@ class Synthesizer:
             return True
         return False
 
+    def interrupted(self) -> bool:
+        """Whether the user asked the search to stop (SIGINT, see paynt.utils.timer.Interrupt)."""
+        if paynt.utils.timer.Interrupt.requested:
+            self.stopped_by = "SIGINT"
+            return True
+        return False
+
     def resource_limit_reached(self) -> bool:
-        return self.time_limit_reached() or self.memory_limit_reached()
+        return self.interrupted() or self.time_limit_reached() or self.memory_limit_reached()
 
     def set_optimality_threshold(self, optimum_threshold: Any) -> None:
         if optimum_threshold is not None and self.task.specification.optimality is not None:
@@ -130,23 +137,32 @@ class Synthesizer:
         self.undecided.append(parameter_space)
 
     def optimum_bounds(self) -> paynt.specification.bounds.Bounds | None:
-        """The bounds known on the optimum when the search stopped before it finished: the optimum so far on one side, the best value a design not explored yet
-        may have (unexplored_bound) on the other, None where unknown.
+        """The bounds known on the optimum, None where unknown: the optimum found on one side; on the other, the threshold the other designs did not beat (the
+        optimum widened by the optimality epsilon) and, if the search stopped before it finished, the best value a design not explored yet may have
+        (unexplored_bound). As exact as model checking: sound only in sound mode.
 
-        None if the search finished or there is no objective.
+        None if there is no objective or nothing is known.
         """
         optimality = self.task.specification.optimality
-        if self.stopped_by is None or optimality is None:
+        if optimality is None:
             return None
+        best = min if optimality.minimizing else max
         found = optimality.optimum
-        unexplored = self.unexplored_bound
-        if isinstance(unexplored, float) and math.isinf(unexplored):
-            unexplored = None
+        other = None if found is None else optimality.threshold
+        if self.stopped_by is not None:
+            unexplored = self.unexplored_bound
+            if unexplored is None or (isinstance(unexplored, float) and math.isinf(unexplored)):
+                other = None
+            else:
+                other = unexplored if other is None else best(other, unexplored)
+        if found is None and other is None:
+            return None
+        if found is not None and other is not None:
+            # the threshold of a negative optimum lies on the other side of it
+            other = best(other, found)
         if optimality.minimizing:
-            lower = unexplored if found is None or unexplored is None else min(unexplored, found)
-            return paynt.specification.bounds.Bounds(lower, found)
-        upper = unexplored if found is None or unexplored is None else max(unexplored, found)
-        return paynt.specification.bounds.Bounds(found, upper)
+            return paynt.specification.bounds.Bounds(other, found)
+        return paynt.specification.bounds.Bounds(found, other)
 
     def _reset_best_assignment(self) -> None:
         """Shared by synthesize() (when not keep_optimum) and run() (which always resets, but only after capturing best_assignment/best_assignment_value into
@@ -266,6 +282,7 @@ class Synthesizer:
 
         return assignment
 
+    @paynt.task.runs_on_specification_copy
     def run(self, optimum_threshold: Any = None) -> paynt.result.Result:
         assignment = self.synthesize(optimum_threshold=optimum_threshold, keep_optimum=True)
         value = self.best_assignment_value

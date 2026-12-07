@@ -323,7 +323,15 @@ class ModelIndex:
         - mc(s') is the model checking result in state s'
         """
         # multiply probability with model checking results
-        choice_values = payntbind.synthesis.multiply_with_vector(mdp.transition_matrix, state_values)
+        infinite = [isinstance(value, float) and math.isinf(value) for value in state_values]
+        if mdp.is_exact and any(infinite):
+            # a rational is never infinite: multiply by the finite values, and mark the choices that may reach a state of infinite value apart
+            finite_values = [stormpy.Rational(0) if inf else value for value, inf in zip(state_values, infinite, strict=True)]
+            reach_infinite = payntbind.synthesis.multiply_with_vector(mdp.transition_matrix, [stormpy.Rational(int(inf)) for inf in infinite])
+            choice_values = payntbind.synthesis.multiply_with_vector(mdp.transition_matrix, finite_values)
+            choice_values = [math.inf if reach != 0 else value for value, reach in zip(choice_values, reach_infinite, strict=True)]
+        else:
+            choice_values = payntbind.synthesis.multiply_with_vector(mdp.transition_matrix, state_values)
         choice_values = ModelIndex.make_vector_defined(choice_values)
 
         # if the associated reward model has state-action rewards, then these must be added to choice values

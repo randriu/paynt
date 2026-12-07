@@ -43,6 +43,7 @@ class PolicyTreeSynthesizer(paynt.synthesizer.synthesizer.Synthesizer):
     def __init__(self, colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask):
         paynt.utils.error_handling.require_pair_list_coloring(colored_mdp.coloring, "the policy tree")
         alternative = "use --method onebyone or smpmc for a member and a policy, or --method smpmc --constraint exists_forall for one policy for every member"
+        paynt.utils.error_handling.require_floating_point(task.use_exact, "the policy tree (an MDP family with --method ar, cegis or hybrid)", alternative)
         paynt.utils.error_handling.require_probability_properties(
             task.specification, "the policy tree (an MDP family with --method ar, cegis or hybrid)", alternative
         )
@@ -372,6 +373,7 @@ class PolicyTreeSynthesizer(paynt.synthesizer.synthesizer.Synthesizer):
             evaluations.append(evaluation)
         return evaluations
 
+    @paynt.task.runs_on_specification_copy
     def run(self, optimum_threshold: Any = None) -> paynt.mdp_family.result.PolicyTreeResult:
         evaluations = self.evaluate()
         success = len(evaluations) > 0 and all(evaluation.sat for evaluation in evaluations)

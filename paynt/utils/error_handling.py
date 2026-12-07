@@ -28,6 +28,20 @@ if TYPE_CHECKING:
     import paynt.task
 
 
+class PayntError(Exception):
+    """An error in what PAYNT is asked to do (the sketch, the specification, the options, or how they go together) rather than in PAYNT: the command line prints
+    its message without a traceback."""
+
+
+class InvalidInputError(PayntError, ValueError):
+    """Input that PAYNT does not accept: a file that does not exist, an option that misses another one or names nothing, a model that a feature cannot
+    handle."""
+
+
+class UnsupportedError(PayntError, NotImplementedError):
+    """Input that PAYNT does not support yet: a property or an option that an engine or a feature does not handle."""
+
+
 class StateWithoutChoice(RuntimeError):
     """The choices from which a sub-MDP is built leave a state that they reach without a choice (see paynt.model.model.SubmodelBuilder.restrict)."""
 
@@ -175,8 +189,22 @@ def _valuation(colored_mdp: paynt.colored_mdp.ColoredMdp, state: int) -> str:
     model = colored_mdp.underlying_mdp
     if not model.has_state_valuations():
         return ""
-    valuation = json.loads(str(model.state_valuations.to_json(state)))
-    return ", ".join(f"{variable}={value}" for variable, value in valuation.items() if "_loc_prism2jani_" not in variable)
+    valuations = model.state_valuations
+    variables = sorted((variable for variable in valuations.get_all_variables() if "_loc_prism2jani_" not in variable.name), key=lambda variable: variable.name)
+    return ", ".join(f"{variable.name}={_value_text(model, state, variable)}" for variable in variables)
+
+
+def _value_text(model: Any, state: int, variable: Any) -> str:
+    """A variable of a state as text.
+
+    A real one (a reward) is stored as a double, or as a rational in exact mode, which neither to_json nor get_value reads in both modes.
+    """
+    valuations = model.state_valuations
+    if variable.has_rational_type():
+        value = valuations.get_rational_value(state, variable) if model.is_exact else valuations.get_double_value(state, variable)
+    else:
+        value = valuations.get_value(state, variable)
+    return str(value)
 
 
 def require_eventually(prop: paynt.specification.property.Property) -> None:
@@ -186,13 +214,13 @@ def require_eventually(prop: paynt.specification.property.Property) -> None:
     otherwise only model checking supports it.
     """
     if prop.is_until:
-        raise NotImplementedError(
+        raise UnsupportedError(
             f"{prop} is checked as an until formula, which this needs as reaching a target: a state where neither side holds can reach the right side "
             "(an until formula is read as reaching its right side when Storm makes such states absorbing, as it does for a model built for this formula alone "
             "with atomic sides)"
         )
     if prop.is_conditional:
-        raise NotImplementedError(f"{prop} is a conditional property, which this needs as reaching a target")
+        raise UnsupportedError(f"{prop} is a conditional property, which this needs as reaching a target")
 
 
 def require_single_property_on_nondeterministic_model(model: paynt.model.model.Mdp, specification: paynt.specification.property.Specification) -> None:
@@ -203,7 +231,7 @@ def require_single_property_on_nondeterministic_model(model: paynt.model.model.M
     instead of a common one.
     """
     if not model.is_deterministic and specification.num_properties > 1:
-        raise NotImplementedError(
+        raise UnsupportedError(
             f"cannot check {specification.num_properties} properties on a model that still has nondeterminism: when a parameter assignment leaves several "
             "choices enabled (an incomplete coloring, or an MDP family, whose policy is not a parameter), each property would be given a policy of its own for "
             "them, so only a single property is supported"
@@ -218,7 +246,7 @@ def require_markov_chain_for_conditional(model: paynt.model.model.Mdp, propertie
     """
     conditionals = [str(prop).strip() for prop in properties if prop.is_conditional]
     if conditionals and not model.is_deterministic:
-        raise NotImplementedError(
+        raise UnsupportedError(
             f"cannot check the conditional property {'; '.join(conditionals)} on a model that still has nondeterminism (an incomplete coloring): Storm's best "
             "scheduler for it has memory, whereas the choices a parameter assignment leaves are to be resolved by a policy without memory"
         )
@@ -232,7 +260,7 @@ def require_conditional_reachability(formula: Any) -> None:
         return
     sides = [conditional.main_subformula, conditional.conditional_subformula]
     if not formula.is_probability_operator_formula or any(type(side) is not stormpy.logic.EventuallyFormula for side in sides):
-        raise NotImplementedError(f"{formula} is not supported: the only conditional properties supported are P[F target || F condition]")
+        raise UnsupportedError(f"{formula} is not supported: the only conditional properties supported are P[F target || F condition]")
 
 
 def require_no_conditional(specification: paynt.specification.property.Specification, what: str, alternative: str | None = None) -> None:
@@ -241,14 +269,14 @@ def require_no_conditional(specification: paynt.specification.property.Specifica
     conditionals = [str(prop).strip() for prop in specification.all_properties() if prop.is_conditional]
     if conditionals:
         message = f"{what} does not support conditional properties such as {'; '.join(conditionals)}"
-        raise NotImplementedError(message if alternative is None else f"{message}; {alternative}")
+        raise UnsupportedError(message if alternative is None else f"{message}; {alternative}")
 
 
 def require_single_conditional(specification: paynt.specification.property.Specification, what: str) -> paynt.specification.property.Property:
     """The conditional property of the specification; raise ValueError unless there is exactly one, which `what` (a noun phrase) needs."""
     conditionals = [prop for prop in specification.all_properties() if prop.is_conditional]
     if len(conditionals) != 1:
-        raise ValueError(f"{what} needs exactly one conditional property P[F target || F condition], got {len(conditionals)}")
+        raise InvalidInputError(f"{what} needs exactly one conditional property P[F target || F condition], got {len(conditionals)}")
     return conditionals[0]
 
 
@@ -262,14 +290,24 @@ def require_sketch_kind_for_conditional(specification: paynt.specification.prope
 def require_shared_conditional_parameters(task: paynt.task.SynthesisTask, what: str) -> None:
     """Raise NotImplementedError under --conditional-parameters per-phase, which `what` (a noun phrase) does not support."""
     if task.conditional_parameters != "shared":
-        raise NotImplementedError(f"{what} does not support --conditional-parameters {task.conditional_parameters}")
+        raise UnsupportedError(f"{what} does not support --conditional-parameters {task.conditional_parameters}")
 
 
 def require_no_maximizing_reward(specification: paynt.specification.property.Specification) -> None:
     """Raise NotImplementedError if the specification maximizes a reward (an objective, or a constraint R>= or R>), which CEGIS, and hybrid with it, does not
     support."""
     if specification.contains_maximizing_reward_properties:
-        raise NotImplementedError("CEGIS (also inside hybrid) does not support maximizing reward properties; use --method ar, onebyone or smpmc")
+        raise UnsupportedError("CEGIS (also inside hybrid) does not support maximizing reward properties; use --method ar, onebyone or smpmc")
+
+
+def require_floating_point(use_exact: bool, what: str, alternative: str = "") -> None:
+    """Raise NotImplementedError if exact synthesis (--exact) is asked of what, which computes with floating-point numbers only.
+
+    :param alternative: what to do instead, appended after a semicolon
+    """
+    if use_exact:
+        message = f"{what} does not support exact synthesis (--exact)"
+        raise UnsupportedError(message + (f"; {alternative}" if alternative else ""))
 
 
 #: the end of the reason why what needs Storm's scheduler of an MDP (AR and what is built on it) cannot handle a step-bounded property
@@ -285,20 +323,20 @@ def require_no_step_bounds(specification: paynt.specification.property.Specifica
     """
     bounded = [str(prop).strip() for prop in specification.all_properties() if prop.is_step_bounded]
     if bounded:
-        raise NotImplementedError(f"{what} does not support step-bounded properties such as {'; '.join(bounded)}: {reason}; {alternative}")
+        raise UnsupportedError(f"{what} does not support step-bounded properties such as {'; '.join(bounded)}: {reason}; {alternative}")
 
 
 def require_probability_properties(specification: paynt.specification.property.Specification, what: str, alternative: str) -> None:
     """Raise NotImplementedError if the specification has a reward property, which `what` (a noun phrase) does not support."""
     rewards = [str(prop).strip() for prop in specification.all_properties() if prop.reward]
     if rewards:
-        raise NotImplementedError(f"{what} supports only probability properties, not {'; '.join(rewards)}; {alternative}")
+        raise UnsupportedError(f"{what} supports only probability properties, not {'; '.join(rewards)}; {alternative}")
 
 
 def require_single_property(specification: paynt.specification.property.Specification) -> None:
     """Raise NotImplementedError if the specification has several properties, which SMPMC does not support."""
     if specification.num_properties > 1:
-        raise NotImplementedError(
+        raise UnsupportedError(
             "SMPMC currently supports a single property: either one plain threshold constraint or one optimality objective, not both together and not "
             "several constraints at once"
         )
@@ -311,7 +349,7 @@ def require_markov_chain_for_robust_search(model: paynt.model.model.Mdp, policy_
     literal is ever refuted: Z3 would end with "unknown". The choices left would have to be policy parameters.
     """
     if policy_parameters is not None and not model.is_deterministic:
-        raise NotImplementedError(
+        raise UnsupportedError(
             "robust synthesis does not support an incomplete coloring: a full parameter assignment leaves several choices enabled, and the policy "
             "has to be chosen before the environment, so it must be given by parameters"
         )
@@ -328,26 +366,26 @@ def require_pair_list_coloring(coloring: Any, what: str, alternative: str | None
     """
     if paynt.utils.coloring.is_general_coloring(coloring):
         message = f"cannot use a general coloring for {what}: it has no (parameter, option) pairs to read back"
-        raise NotImplementedError(message if alternative is None else f"{message}; {alternative}")
+        raise UnsupportedError(message if alternative is None else f"{message}; {alternative}")
 
 
 def require_supported_method(method: str, supported: Sequence[str], what: str) -> None:
     """Raise ValueError unless method is one of those that `what` (a noun phrase, e.g. "decision-tree synthesis") can run."""
     if method not in supported:
-        raise ValueError(f"{what} supports method {' or '.join(repr(name) for name in supported)}, got {method!r}")
+        raise InvalidInputError(f"{what} supports method {' or '.join(repr(name) for name in supported)}, got {method!r}")
 
 
 def require_method_ar(method: str, what: str) -> None:
     """Raise ValueError unless method is "ar", for what (a noun phrase, e.g. "--dtnest") that always searches with AR over ColoringSmt."""
     if method != "ar":
-        raise ValueError(f"{what} does not support method {method!r}: it always uses AR over ColoringSmt, use method 'ar'")
+        raise InvalidInputError(f"{what} does not support method {method!r}: it always uses AR over ColoringSmt, use method 'ar'")
 
 
 def require_unsound_mode(sound: bool, what: str, reason: str, alternative: str | None = None) -> None:
     """Raise NotImplementedError in sound mode (--sound) for what (a noun phrase), whose verdicts it cannot certify for the given reason."""
     if sound:
         message = f"--sound does not support {what}: {reason}"
-        raise NotImplementedError(message if alternative is None else f"{message}; {alternative}")
+        raise UnsupportedError(message if alternative is None else f"{message}; {alternative}")
 
 
 def require_sound_specification(specification: paynt.specification.property.Specification, sound: bool, certify: bool = False) -> None:
@@ -359,7 +397,7 @@ def require_sound_specification(specification: paynt.specification.property.Spec
     if certify:
         uncertifiable = [str(prop).strip() for prop in specification.all_properties() if not payntbind.synthesis.is_certifiable(prop.formula)]
         if uncertifiable:
-            raise NotImplementedError(
+            raise UnsupportedError(
                 f"--certify does not support {'; '.join(uncertifiable)}: Storm gives certificates only for unbounded reachability probabilities and "
                 "expected rewards until reaching a target"
             )
@@ -368,7 +406,7 @@ def require_sound_specification(specification: paynt.specification.property.Spec
     discounted_kinds = (stormpy.logic.DiscountedCumulativeRewardFormula, stormpy.logic.DiscountedTotalRewardFormula)
     discounted = [str(prop).strip() for prop in specification.all_properties() if isinstance(prop.formula.subformula, discounted_kinds)]
     if discounted:
-        raise NotImplementedError(f"--sound does not support discounted rewards such as {'; '.join(discounted)}: Storm gives their values no bounds")
+        raise UnsupportedError(f"--sound does not support discounted rewards such as {'; '.join(discounted)}: Storm gives their values no bounds")
     conditionals = [str(prop).strip() for prop in specification.all_properties() if prop.is_conditional]
     if conditionals:
         logger.warning(
@@ -394,7 +432,7 @@ def require_certifiable_rewards(specification: paynt.specification.property.Spec
                 negative.append(str(prop).strip())
                 break
     if negative:
-        raise NotImplementedError(f"--certify does not support negative rewards, as in {'; '.join(negative)}: Storm gives them no certificates")
+        raise UnsupportedError(f"--certify does not support negative rewards, as in {'; '.join(negative)}: Storm gives them no certificates")
 
 
 def _identifiers(expression: Any) -> set[str]:
@@ -457,7 +495,7 @@ def require_no_holes_in_state_values(jani: Any, holes: Sequence[str]) -> None:
                         if kind == "state reward"
                         else "Put the condition into the property, or into the guards of the commands, instead."
                     )
-                    raise ValueError(
+                    raise InvalidInputError(
                         f"the {kind} {name!r} depends on the hole{'s' if len(used) > 1 else ''} {', '.join(used)}, which is not supported: PAYNT substitutes "
                         f"the options of a hole into the transitions of the model, which the reward of a state and a label are not on, so the hole would stay "
                         f"in it unresolved. {instead}"

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import collections
+import contextlib
 import os
 import re
 import shutil
+import signal
 
 import pytest
 import stormpy
@@ -41,7 +43,7 @@ def test_a_run_logs_the_optimum_and_a_design_that_attains_it(run_paynt, caplog):
     """At most 4 hours, the least energy: 4 units, with the trips of 4 hours."""
     caplog.set_level("INFO")
     run_paynt("tests/time-energy", "--props", "optimality.props", "--method", "cegis")
-    assert "optimum: 4.0" in caplog.text
+    assert "optimum: 4.0\nbounds: [4.0, 4.0]" in caplog.text
     assert any(f"FIRST={first}, SECOND={second}" in caplog.messages for first, second in [(0, 2), (1, 1), (2, 0)])
 
 
@@ -142,3 +144,41 @@ def test_a_run_reports_the_checks_stopped_by_the_iteration_cap(run_paynt, caplog
         paynt.specification.property.Property.max_minmax_iterations = cap
         paynt.specification.property.Property.initialize()
     assert re.search(r"MDP checks stopped at the iteration cap \(1 iterations\) before converging: \d+ of \d+", caplog.text)
+
+
+def test_a_run_stopped_by_sigint_reports_and_exits_with_130(monkeypatch, caplog):
+    caplog.set_level("INFO")
+    monkeypatch.setattr(paynt.utils.timer.GlobalTimer, "global_timer", None)
+    catching = paynt.utils.timer.Interrupt.catching
+
+    @contextlib.contextmanager
+    def sigint_at_once():
+        with catching():
+            os.kill(os.getpid(), signal.SIGINT)
+            yield
+
+    monkeypatch.setattr(paynt.utils.timer.Interrupt, "catching", sigint_at_once)
+    result = CliRunner().invoke(paynt.cli.paynt_run, [os.path.join(paynt_models_dir, "tests/time-energy")])
+    assert result.exit_code == 130
+    assert "feasible: unknown (search stopped early)" in caplog.text
+
+
+class TestAnErrorInTheInput:
+    """Is shown as its message, as a wrong option is, without a traceback."""
+
+    def invoke(self, monkeypatch, *args):
+        monkeypatch.setattr(paynt.utils.timer.GlobalTimer, "global_timer", None)
+        return CliRunner().invoke(paynt.cli.paynt_run, [str(arg) for arg in args])
+
+    def test_an_unsupported_option(self, monkeypatch):
+        result = self.invoke(monkeypatch, os.path.join(paynt_models_dir, "tests/time-energy"), "--method", "cegis", "--exact")
+        assert result.exit_code == 1
+        assert "CEGIS (also inside hybrid) does not support exact synthesis" in result.output
+        assert "Traceback" not in result.output
+
+    def test_a_sketch_that_does_not_parse_says_where(self, monkeypatch, tmp_path):
+        (tmp_path / "sketch.templ").write_text("dtmc\nmodule m\n s : [0..1] init 0;\n [] s=0 -> (s=1);\nendmodule\n")
+        (tmp_path / "sketch.props").write_text("P=? [F s=1]\n")
+        result = self.invoke(monkeypatch, tmp_path)
+        assert result.exit_code == 1
+        assert "Parsing error at 4:11" in result.output

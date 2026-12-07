@@ -17,6 +17,8 @@ from paynt.parameter_space.constraints.exists_forall import ExistsForallConstrai
 from paynt.parameter_space.constraints.costs import CostsConstraint
 from paynt.parameter_space.constraints.prob_goal import ProbGoalConstraint
 
+import paynt.utils.error_handling
+
 CONSTRAINTS: dict[str, Callable[[], Constraint]] = {
     "exists": ExistsConstraint,
     "exists_forall": ExistsForallConstraint,
@@ -28,5 +30,5 @@ CONSTRAINTS: dict[str, Callable[[], Constraint]] = {
 
 def build_constraint(name: str) -> Constraint:
     if name not in CONSTRAINTS:
-        raise ValueError(f"unknown constraint {name!r}; available: {sorted(CONSTRAINTS)}")
+        raise paynt.utils.error_handling.InvalidInputError(f"unknown constraint {name!r}; available: {sorted(CONSTRAINTS)}")
     return CONSTRAINTS[name]()

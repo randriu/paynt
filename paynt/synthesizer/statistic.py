@@ -6,6 +6,7 @@ import stormpy
 
 import paynt.utils.timer
 import paynt.model.model
+import paynt.specification.bounds
 import paynt.specification.property
 
 if TYPE_CHECKING:
@@ -263,28 +264,26 @@ class Statistic:
         spec = self.task.specification
         undecided = sum(parameter_space.size for parameter_space in self.synthesizer.undecided)
         undecided_line = f"\nundecided designs (sound model checking could not decide them): {undecided}" if undecided else ""
-        stopped_by = self.synthesizer.stopped_by
-        bounds = self.synthesizer.optimum_bounds()
+        stopped = self.synthesizer.stopped_by is not None
         if spec.optimality is not None and spec.optimality.optimum is not None:
-            optimum = self.rounded(spec.optimality.optimum)
-            if stopped_by is None:
-                return f"optimum: {optimum}{undecided_line}"
-            known = ""
-            if bounds is not None and bounds.lower is not None and bounds.upper is not None:
-                known = f"; the optimum is between {self.rounded(bounds.lower)} and {self.rounded(bounds.upper)}"
-            return f"optimum: {optimum} (search stopped by {stopped_by}, not proven optimal{known}){undecided_line}"
-        if self.synthesized_assignment is not None:
-            feasible = "yes"
-        elif stopped_by is not None:
-            known = ""
-            if bounds is not None and bounds.lower is not None:
-                known = f"; the optimum, if there is one, is at least {self.rounded(bounds.lower)}"
-            elif bounds is not None and bounds.upper is not None:
-                known = f"; the optimum, if there is one, is at most {self.rounded(bounds.upper)}"
-            feasible = f"unknown (search stopped by {stopped_by}{known})"
+            result = f"optimum: {self.rounded(spec.optimality.optimum)}"
+            if stopped:
+                result += " (search stopped early, not proven optimal)"
+        elif self.synthesized_assignment is not None:
+            result = "feasible: yes"
+        elif stopped:
+            result = "feasible: unknown (search stopped early)"
         else:
-            feasible = "unknown" if undecided else "no"
-        return f"feasible: {feasible}{undecided_line}"
+            result = f"feasible: {'unknown' if undecided else 'no'}"
+        bounds = self.synthesizer.optimum_bounds()
+        bounds_line = f"\nbounds: {self.interval(bounds)}" if bounds is not None else ""
+        return f"{result}{bounds_line}{undecided_line}"
+
+    @classmethod
+    def interval(cls, bounds: paynt.specification.bounds.Bounds) -> str:
+        lower = "-inf" if bounds.lower is None else cls.rounded(bounds.lower)
+        upper = "inf" if bounds.upper is None else cls.rounded(bounds.upper)
+        return f"[{lower}, {upper}]"
 
     def get_summary_evaluation(self) -> str:
         import paynt.synthesizer.synthesizer
@@ -296,7 +295,7 @@ class Statistic:
         members_sat_percentage = int(round(members_sat / members_total * 100, 0))
         undecided = sum(parameter_space.size for parameter_space in self.synthesizer.undecided)
         undecided_text = f", {undecided} undecided (sound model checking could not decide them)" if undecided else ""
-        stopped_text = f", evaluation stopped by {self.synthesizer.stopped_by}" if self.synthesizer.stopped_by is not None else ""
+        stopped_text = ", evaluation stopped early" if self.synthesizer.stopped_by is not None else ""
         return f"satisfied {members_sat}/{members_total} members ({members_sat_percentage}%){undecided_text}{stopped_text}"
 
     def get_summary(self) -> str:

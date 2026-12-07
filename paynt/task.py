@@ -1,6 +1,7 @@
 """A SynthesisTask pairs an underlying PCTL specification with the generic synthesis knobs the AR/CEGIS/Hybrid/OneByOne algorithms read.
 
-Each synthesis run constructs its own SynthesisTask, so per-run settings never leak between two syntheses running in the same process.
+Each synthesis run constructs its own SynthesisTask, so per-run settings never leak between two syntheses running in the same process. A run updates the
+specification (the optimum found so far) on a copy (see runs_on_specification_copy), so that the same task can be solved again.
 
 Constructing a SynthesisTask is the one canonical way to turn a list of raw stormpy properties into a
 Specification; every parser should funnel through this (or paynt.specification.property.construct_specification
@@ -9,12 +10,18 @@ directly) rather than constructing a Specification by hand.
 
 from __future__ import annotations
 
-from typing import Any
+import contextlib
+import functools
+from collections.abc import Callable, Generator
+from typing import Any, TypeVar, cast
 
 import paynt.specification.property
 
 
 class SynthesisTask:
+    # whether a run is going on, see specification_copy
+    _running = False
+
     def __init__(
         self,
         properties: list[Any],
@@ -96,6 +103,38 @@ class SynthesisTask:
         task.conditional_parameters = conditional_parameters
         return task
 
+    @contextlib.contextmanager
+    def specification_copy(self) -> Generator[None]:
+        """Hold a copy of the specification while a run updates it (the optimum found so far), and the original again afterwards, which stays as it was.
+
+        Every engine of the run reads the copy through the task. A run within a run (an engine that runs another one) shares the copy of the outer run.
+        """
+        if self._running:
+            yield
+            return
+        original = self.specification
+        self.specification = original.copy_for_run()
+        self._running = True
+        try:
+            yield
+        finally:
+            self.specification = original
+            self._running = False
+
     def get_property(self) -> paynt.specification.property.Property:
         assert self.specification.num_properties == 1, "expecting a single property"
         return self.specification.all_properties()[0]
+
+
+Run = TypeVar("Run", bound=Callable[..., Any])
+
+
+def runs_on_specification_copy(run: Run) -> Run:
+    """Decorate the run method of a synthesizer (which has a task) so that the run updates a copy of the specification, see SynthesisTask.specification_copy."""
+
+    @functools.wraps(run)
+    def wrapped(self: Any, *args: Any, **kwargs: Any) -> Any:
+        with self.task.specification_copy():
+            return run(self, *args, **kwargs)
+
+    return cast(Run, wrapped)

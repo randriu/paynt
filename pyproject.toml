@@ -38,6 +38,9 @@ keywords = [
 Homepage = "https://github.com/randriu/paynt"
 "Bug Tracker" = "https://github.com/randriu/paynt/issues"
 
+[project.scripts]
+paynt = "paynt.cli:main"
+
 [project.optional-dependencies]
 numpy = [
     "numpy"
@@ -70,8 +73,8 @@ mutation = [
 
 [tool.scikit-build]
 cmake.build-type = "Release"
-build-dir = "build/{wheel_tag}"
 cmake.args = []
+build-dir = "build/{wheel_tag}"
 wheel.packages = ["paynt", "payntbind/lib/payntbind"]
 sdist.include = [
     "payntbind/lib/payntbind/info/_config.py",
@@ -120,9 +123,6 @@ select = ["E", "F", "W", "B", "C4", "UP", "PIE", "RET"]
 [tool.docformatter]
 wrap-summaries = 160
 wrap-descriptions = 160
-
-[project.scripts]
-paynt = "paynt.cli:main"
 
 [tool.mypy]
 python_version = "3.11"

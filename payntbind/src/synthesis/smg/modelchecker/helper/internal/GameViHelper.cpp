@@ -20,7 +20,7 @@ namespace synthesis {
 
     template <typename ValueType>
     void GameViHelper<ValueType>::prepareSolversAndMultipliers(const storm::Environment& env) {
-        _multiplier = synthesis::MultiplierFactory<ValueType>().create(env, _transitionMatrix);
+        _multiplier = std::make_unique<synthesis::Multiplier<ValueType>>(env, _transitionMatrix);
         _x1IsCurrent = false;
     }
 
@@ -48,9 +48,7 @@ namespace synthesis {
         while (iter < maxIter) {
             if(iter == maxIter - 1) {
                 _multiplier->multiply(env, xNew(), &_b, constrainedChoiceValues);
-                auto rowGroupIndices = this->_transitionMatrix.getRowGroupIndices();
-                rowGroupIndices.erase(rowGroupIndices.begin());
-                _multiplier->reduce(env, dir, rowGroupIndices, constrainedChoiceValues, xNew(), nullptr, &_statesOfCoalition);
+                _multiplier->reduce(dir, constrainedChoiceValues, xNew(), nullptr, &_statesOfCoalition);
                 break;
             }
             performIterationStep(env, dir);

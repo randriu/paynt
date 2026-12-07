@@ -87,6 +87,7 @@ class DtSynthesizer:
         method: str = "ar",
     ):
         paynt.utils.error_handling.require_supported_method(method, DT_INNER_METHODS, "decision-tree synthesis")
+        paynt.utils.error_handling.require_floating_point(task.use_exact, "decision-tree synthesis")
         if method == "ar":
             paynt.utils.error_handling.require_no_step_bounds(
                 task.specification,
@@ -185,9 +186,10 @@ class DtSynthesizer:
             nodes = [node]
 
             if self.best_tree is not None:
-                parameter_subspace = parameter_space.copy()
-                info.decision_tree.root.apply_hint(parameter_subspace, self.best_tree.root)
-                nodes = [synthesizer.search_node_type(parameter_subspace), node]
+                # the designs that follow the best tree of the smaller depth first, then the others
+                hint_space = parameter_space.copy()
+                info.decision_tree.root.apply_hint(hint_space, self.best_tree.root)
+                nodes = [synthesizer.search_node_type(space) for space in paynt.dt._utils.hint_first(parameter_space, hint_space, info)]
 
             for n in nodes:
                 synthesizer.synthesize_one(n)
@@ -249,6 +251,7 @@ class DtSynthesizer:
             if synthesizer.resource_limit_reached():
                 break
 
+    @paynt.task.runs_on_specification_copy
     def run(self, optimum_threshold: Any = None) -> paynt.dt.result.DtResult:
         scheduler_choices = None
         if self.build_task.scheduler_path is None:

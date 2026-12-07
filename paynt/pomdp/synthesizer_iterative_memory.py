@@ -11,6 +11,7 @@ import paynt.synthesizer.synthesizer_ar
 import paynt.synthesizer.synthesizer_hybrid
 import paynt.utils.timer
 import paynt.result
+import paynt.utils.error_handling
 
 import logging
 
@@ -32,7 +33,7 @@ class IterativeMemorySynthesizer:
         elif method == "hybrid":
             self.synthesizer = paynt.synthesizer.synthesizer_hybrid.SynthesizerHybrid
         else:
-            raise ValueError(f"unsupported method for FSC synthesis: {method!r}")
+            raise paynt.utils.error_handling.InvalidInputError(f"unsupported method for FSC synthesis: {method!r}")
         self.total_iters = 0
         # best assignment/value found so far across memory-size iterations -- strategy_iterative constructs a
         # fresh inner synthesizer per iteration and discards it, so this is the only place these survive once
@@ -59,7 +60,7 @@ class IterativeMemorySynthesizer:
     def strategy_iterative(self) -> None:
         mem_size = self.colored_mdp_factory.build_task.memory_size
         while True:
-            if paynt.utils.timer.GlobalTimer.time_limit_reached():
+            if paynt.utils.timer.GlobalTimer.time_limit_reached() or paynt.utils.timer.Interrupt.requested:
                 break
             logger.info(f"Synthesizing optimal k={mem_size} controller ...")
 
@@ -71,6 +72,7 @@ class IterativeMemorySynthesizer:
 
             mem_size += 1
 
+    @paynt.task.runs_on_specification_copy
     def run(self, optimum_threshold: Any = None) -> paynt.result.Result:
         self.strategy_iterative()
         if self.task.export_synthesis_filename_base is not None:

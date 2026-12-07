@@ -2,7 +2,10 @@ import pytest
 import stormpy
 
 import paynt.dt
+import paynt.dt._utils
 import paynt.dt.decision_tree
+import paynt.synthesizer.statistic
+import paynt.utils.timer
 
 from tests.helpers.models import get_sketch_paths, load_sketch
 from tests.helpers.reference import read_properties
@@ -56,6 +59,37 @@ def tree_scheduler_value(tmp_path, project, depth, sketch_name="sketch.templ", p
     prop = stormpy.parse_properties(read_properties(props_path)[0], program)[0]
     model = stormpy.build_model(program, [prop])
     return synthesizer.best_tree_value, stormpy.model_checking(model, prop).get_value(model.initial_states[0])
+
+
+class TestTreeEnumeration:
+    """--tree-enumeration searches first the trees that extend the best tree of the smaller depth."""
+
+    def test_every_design_is_searched_once(self, monkeypatch):
+        explored = []
+        monkeypatch.setattr(paynt.synthesizer.statistic.Statistic, "print", lambda stat: explored.append(stat.synthesizer.explored / stat.parameter_space_size))
+        monkeypatch.setattr(paynt.utils.timer.GlobalTimer, "global_timer", paynt.utils.timer.Timer())
+        factory, task = load_sketch("tests/dt-maze", task_kwargs={"tree_depth": 2, "tree_enumeration": True})
+        result = paynt.dt.DtSynthesizer(factory, task).run()
+        assert explored == [1, 1, 1]
+        assert result.value == pytest.approx(20.948148711838865, rel=1e-6)
+
+    def test_the_rest_of_a_hint_keeps_the_bounds_ranges(self):
+        factory, _ = load_sketch("tests/dt-maze")
+        colored_mdp = factory.reset_tree(2)
+        info = colored_mdp.feature_info
+        space = colored_mdp.parameter_space
+        decision, bound = info.decision_tree.root.parameters[0], info.decision_tree.root.parameters[1]
+        bounds = space.parameter_options(bound)
+        hint = space.copy()
+        hint.parameter_set_options(decision, [0])
+        hint.parameter_set_options(bound, [bounds[len(bounds) // 2]])
+        spaces = paynt.dt._utils.hint_first(space, hint, info)
+        assert spaces[0] is hint
+        assert sum(s.size for s in spaces) == space.size
+        for s in spaces:
+            options = s.parameter_options(bound)
+            start = bounds.index(options[0])
+            assert options == bounds[start : start + len(options)]
 
 
 class TestExportToPrism:

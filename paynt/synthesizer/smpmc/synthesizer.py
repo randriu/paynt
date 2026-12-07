@@ -8,6 +8,8 @@ from typing import Any
 
 import z3
 
+import paynt.utils.timer
+
 import paynt.colored_mdp
 import paynt.parameter_space.constraints
 import paynt.parameter_space.parameter_space
@@ -32,6 +34,8 @@ _MAX_Z3_TIMEOUT_MS = 2**32 - 1
 #: what solver.reason_unknown() says when check() was stopped by the timeout set by SynthesizerSMPMC._limit_solver_time, or interrupted by the theory
 #: (ColoredMdpTheory.time_is_up)
 _TIMEOUT_REASONS = ("timeout", "canceled", "interrupted")
+#: what solver.reason_unknown() says when Z3 caught SIGINT during check()
+_SIGINT_REASON = "interrupted from keyboard"
 
 
 class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
@@ -47,7 +51,6 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
                 + paynt.utils.error_handling.NO_SCHEDULER_FOR_STEP_BOUNDS,
                 "drop the option",
             )
-        self.prop: paynt.specification.property.Property = spec.optimality if spec.optimality is not None else spec.constraints[0]
         # SMPMC always needs a constraint, as it supplies the viable(...) clause that the theory integration depends on, so it defaults to "exists"
         self.constraint = paynt.parameter_space.constraints.build_constraint(task.constraint_name or "exists")
 
@@ -56,6 +59,12 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
         self.robust_assignment: paynt.parameter_space.parameter_space.ParameterSpace | None = None
         if self.constraint.name == "exists_forall":
             self._init_forall_parameters()
+
+    @property
+    def prop(self) -> paynt.specification.property.Property:
+        """The single property of the specification, read from the task: during a run, the task holds a copy (see SynthesisTask.specification_copy)."""
+        spec = self.task.specification
+        return spec.optimality if spec.optimality is not None else spec.constraints[0]
 
     def _init_forall_parameters(self) -> None:
         paynt.utils.error_handling.require_no_conditional(self.task.specification, "robust synthesis (--constraint exists_forall)")
@@ -68,9 +77,11 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
                 parameter for parameter in range(parameter_space.num_parameters) if pattern.search(parameter_space.parameter_name(parameter))
             ]
             if not self.forall_parameters:
-                raise ValueError(f"--smpmc-forall {self.task.forall_pattern!r} matches no parameter")
+                raise paynt.utils.error_handling.InvalidInputError(f"--smpmc-forall {self.task.forall_pattern!r} matches no parameter")
         elif not self.forall_parameters:
-            raise ValueError("--constraint exists_forall needs --smpmc-forall to select the universally quantified parameters")
+            raise paynt.utils.error_handling.InvalidInputError(
+                "--constraint exists_forall needs --smpmc-forall to select the universally quantified parameters"
+            )
         forall_names = [parameter_space.parameter_name(parameter) for parameter in self.forall_parameters]
         num_existential = parameter_space.num_parameters - len(self.forall_parameters)
         logger.info(f"robust synthesis: {num_existential} existential parameters, universally quantified: {forall_names}")
@@ -117,6 +128,10 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
             if theory.failure is not None:
                 raise theory.failure
             if result == z3.unsat:
+                break
+            if result == z3.unknown and solver.reason_unknown() == _SIGINT_REASON:
+                paynt.utils.timer.Interrupt.request()
+            if self.interrupted():
                 break
             if self._time_is_up() or (result == z3.unknown and solver.reason_unknown() in _TIMEOUT_REASONS):
                 self.stop_at_limit("time")
@@ -175,8 +190,9 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
         return self.best_assignment
 
     def _time_is_up(self) -> bool:
+        """Whether the time limit is reached or the user asked to stop (SIGINT): the theory then interrupts the search."""
         remaining = self.time_remaining()
-        return remaining is not None and remaining <= 0
+        return paynt.utils.timer.Interrupt.requested or (remaining is not None and remaining <= 0)
 
     def _limit_solver_time(self, solver: Any) -> None:
         """Make the next solver.check() give up, answering unknown, once the time limit is reached."""
@@ -199,6 +215,7 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
         logger.warning("no usable worst-case bound for the robust policy, computing its worst case by AR")
         return paynt.synthesizer.smpmc._utils.worst_case_by_ar(self.colored_mdp, optimality, robust_assignment), True
 
+    @paynt.task.runs_on_specification_copy
     def run(self, optimum_threshold: Any = None) -> paynt.synthesizer.smpmc.result.SmpmcResult:
         """Also reports the robust space: synthesize() collapses best_assignment to one member of it (and double-checks that one)."""
         self.robust_assignment = None

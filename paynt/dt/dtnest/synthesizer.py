@@ -244,8 +244,8 @@ class DtNest(DtSynthesizer):
         current_depth = self.subtree_depth
 
         while (self.depth_fine_tuning and current_depth > 1) or (current_depth == self.subtree_depth):
-            if self.synthesis_timer.time_limit_reached():
-                logger.info("timeout reached")
+            if self.synthesis_timer.time_limit_reached() or paynt.utils.timer.Interrupt.requested:
+                logger.info("timeout reached or interrupted")
                 break
 
             logger.info(f"starting iteration with subtree depth {current_depth}")
@@ -256,8 +256,8 @@ class DtNest(DtSynthesizer):
             )
 
             while len(node_queue) > 0 and current_iter < self.max_iter:
-                if self.synthesis_timer.time_limit_reached():
-                    logger.info("timeout reached")
+                if self.synthesis_timer.time_limit_reached() or paynt.utils.timer.Interrupt.requested:
+                    logger.info("timeout reached or interrupted")
                     break
 
                 logger.info(f"starting iteration {current_iter} with {len(node_queue)} nodes in node queue")
@@ -435,6 +435,7 @@ class DtNest(DtSynthesizer):
         final_tree_nodes = len(info.tree_helper_tree.collect_nonterminals())
         logger.info(f"final tree has value {result.optimality_result.value} with depth {final_tree_depth} and {final_tree_nodes} nodes")
 
+    @paynt.task.runs_on_specification_copy
     def run(self, optimum_threshold: Any = None) -> DtResult:
         # see initialize_settings's comment: DtNest always actually gets a DtNestTask
         build_task: DtNestTask = self.build_task  # type: ignore[assignment]
@@ -455,7 +456,7 @@ class DtNest(DtSynthesizer):
         spec = self.task.specification
         if spec.optimality is not None:
             if len(spec.constraints) > 0:
-                raise ValueError(
+                raise paynt.utils.error_handling.InvalidInputError(
                     f"dtnest does not support constraints alongside an optimality objective (found "
                     f"{len(spec.constraints)} constraint(s)) -- it has no mechanism to check a constraint, "
                     f"only to approximate a single optimality query"
@@ -469,7 +470,7 @@ class DtNest(DtSynthesizer):
                 f"objective for dtnest, using its threshold {user_threshold} as the acceptance target"
             )
         else:
-            raise ValueError(
+            raise paynt.utils.error_handling.InvalidInputError(
                 f"dtnest requires a specification with either an optimality objective or exactly one "
                 f"constraint to approximate as one; found {len(spec.constraints)} constraint(s) and no "
                 f"optimality objective"
@@ -488,7 +489,7 @@ class DtNest(DtSynthesizer):
 
         else:
             # TODO add some nice export for trees, decide on the format we will support here
-            raise NotImplementedError("the support for user provided initial tree is not implemented.")
+            raise paynt.utils.error_handling.UnsupportedError("the support for user provided initial tree is not implemented.")
 
         info.tree_helper = initial_tree_helper
 
