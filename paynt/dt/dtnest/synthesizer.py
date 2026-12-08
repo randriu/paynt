@@ -83,6 +83,9 @@ class DtNest(DtSynthesizer):
         self.recompute_scheduler = True  # recomputes scheduler for the subtree outside of the replaced subtree
         self.use_states_for_node_priority = False  # this is super slow for some models but should mean better prioritization
 
+    # its searches are of subtrees: their design spaces and results are not those of the run
+    searches_cover_the_run = False
+
     @property
     def method_name(self) -> str:
         return "dtNESt"
@@ -293,6 +296,8 @@ class DtNest(DtSynthesizer):
                     subtree_synthesizer.synthesize_tree_sequence(
                         opt_result_value, overall_timeout=60, max_depth=current_depth, break_if_found=self.break_on_small_tree
                     )
+                    if subtree_synthesizer.stat is not None:
+                        self.count_search(subtree_synthesizer.stat)
 
                 # create new tree
                 if subtree_synthesizer.best_tree is not None:
@@ -431,12 +436,11 @@ class DtNest(DtSynthesizer):
         self.best_tree = info.tree_helper_tree
         self.best_tree_value = result.optimality_result.value
 
-        final_tree_depth = info.tree_helper_tree.get_depth()
-        final_tree_nodes = len(info.tree_helper_tree.collect_nonterminals())
-        logger.info(f"final tree has value {result.optimality_result.value} with depth {final_tree_depth} and {final_tree_nodes} nodes")
-
     @paynt.task.runs_on_specification_copy
     def run(self, optimum_threshold: Any = None) -> DtResult:
+        run_timer = paynt.utils.timer.Timer()
+        run_timer.start()
+        self.stat = None
         # see initialize_settings's comment: DtNest always actually gets a DtNestTask
         build_task: DtNestTask = self.build_task  # type: ignore[assignment]
         info = cast(DtInfo, self.colored_mdp.feature_info)
@@ -503,6 +507,7 @@ class DtNest(DtSynthesizer):
             submdp_random = self.colored_mdp.build_from_choice_mask(random_choices)
             mc_result_random = submdp_random.model_check_property(self.task.get_property())
             random_result_value = mc_result_random.value
+            baseline = "random"
             logger.info(f"the random scheduler has value: {random_result_value}")
             # self.set_optimality_threshold(random_result_value)
         else:
@@ -512,6 +517,7 @@ class DtNest(DtSynthesizer):
             # underlying MDP.
             mc_result_worst = paynt_mdp.model_check_property(self.task.get_property(), alt=True)
             random_result_value = mc_result_worst.value
+            baseline = "worst-case"
             logger.info(f"no don't-care action available; using the worst-case scheduler value as a baseline: {random_result_value}")
 
         self.best_tree = self.best_tree_value = None
@@ -520,35 +526,19 @@ class DtNest(DtSynthesizer):
 
         self.synthesize_subtrees(opt_result_value, random_result_value, user_threshold, user_threshold_minimizing)
 
-        logger.info(f"the optimal scheduler has value: {opt_result_value}")
-        logger.info(f"the baseline (random or worst-case) scheduler has value: {random_result_value}")
-        if self.best_tree is None:
-            logger.info("no admissible tree found")
-        else:
+        if self.best_tree is not None:
             relevant_state_valuations = [info.relevant_state_valuations[state] for state in info.state_is_relevant_bv]
             self.best_tree.simplify(relevant_state_valuations)
-            depth = self.best_tree.get_depth()
-            num_nodes = len(self.best_tree.collect_nonterminals())
-            logger.info(f"synthesized tree of depth {depth} with {num_nodes} decision nodes")
-            if self.task.specification.has_optimality:
-                logger.info(f"the synthesized tree has value {self.best_tree_value}")
-                logger.info(
-                    f"the synthesized tree has relative value: {self.compute_normalized_value(self.best_tree_value, opt_result_value, random_result_value)}"
-                )
-            logger.info("printing the synthesized tree below:")
-
-            # integration logs
-            if info.tree_helper is not None:
-                logger.info(f"dt learning calls: {self.dt_learning_calls}")
-                logger.info(f"dt learning successes: {self.dt_learning_successes}")
-                logger.info(f"dt learning recomputed calls: {self.dt_learning_recomputed_calls}")
-                logger.info(f"dt learning recomputed successes: {self.dt_learning_recomputed_successes}")
-                logger.info(f"dtpaynt calls: {self.dtpaynt_calls}")
-                logger.info(f"dtpaynt successes smaller: {self.dtpaynt_successes_smaller}")
-                logger.info(f"dtpaynt tree found: {self.dtpaynt_tree_found}")
-                logger.info(f"all larger: {self.all_larger}")
-
+            logger.info(f"printing the synthesized tree below:\n{self.best_tree.to_string()}")
             if self.task.export_synthesis_filename_base is not None:
                 self.export_decision_tree(self.best_tree, self.task.export_synthesis_filename_base)
+        details = self.summary_details(opt_result_value, random_result_value, baseline)
+        if self.best_tree is not None:
+            details.append(
+                f"subtree searches: {self.dtpaynt_calls} (trees found: {self.dtpaynt_tree_found}, smaller: {self.dtpaynt_successes_smaller}, "
+                f"all larger: {self.all_larger}), tree learning: {self.dt_learning_calls} (successes: {self.dt_learning_successes}), "
+                f"tree learning for a recomputed scheduler: {self.dt_learning_recomputed_calls} (successes: {self.dt_learning_recomputed_successes})"
+            )
+        self.print_summary(run_timer.read(), details)
 
         return DtResult(success=self.best_tree is not None, value=self.best_tree_value, tree=self.best_tree)

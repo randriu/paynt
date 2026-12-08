@@ -113,7 +113,13 @@ class SpecificationResult:
     optimality_result: Any = None
 
     def __str__(self) -> str:
-        return str(self.constraints_result) + " : " + str(self.optimality_result)
+        parts = []
+        if self.constraints_result is not None:
+            results = self.constraints_result.results
+            parts += [f"constraint {i + 1}: {'not checked' if result is None else result}" for i, result in enumerate(results)]
+        if self.optimality_result is not None:
+            parts.append(f"objective: {self.optimality_result}")
+        return ", ".join(parts)
 
     def accepting_dtmc(self, specification: Specification) -> tuple[bool | None, Any | None]:
         """Check whether the given specification is satisfied by this result's dtmc.

@@ -343,7 +343,7 @@ class PolicyTreeSynthesizer(paynt.synthesizer.synthesizer.Synthesizer):
 
         if PolicyTreeSynthesizer.double_check_policy_tree_leaves:
             policy_tree.double_check(self.colored_mdp, prop)
-        policy_tree.print_stats()
+        logger.info(f"{policy_tree.size_line()} before post-processing")
 
         self.stat.num_mdps_total = self.colored_mdp.parameter_space.size
         self.stat.num_mdps_sat = sum([n.parameter_space.size for n in policy_tree.collect_sat()])
@@ -351,7 +351,7 @@ class PolicyTreeSynthesizer(paynt.synthesizer.synthesizer.Synthesizer):
         self.stat.num_leaves = len(policy_tree.collect_leaves())
         self.stat.num_policies = len(policy_tree.policies)
         postprocessing_time = policy_tree.postprocess(self.colored_mdp, prop)
-        policy_tree.print_stats()
+        self.stat.details = policy_tree.summary_lines()
         self.stat.postprocessing_time = postprocessing_time
         self.stat.num_nodes_merged = len(policy_tree.collect_all())
         self.stat.num_leaves_merged = len(policy_tree.collect_leaves())

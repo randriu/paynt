@@ -11,6 +11,7 @@ import z3
 import paynt.utils.timer
 
 import paynt.colored_mdp
+import paynt.result
 import paynt.parameter_space.constraints
 import paynt.parameter_space.parameter_space
 import paynt.specification.property
@@ -21,6 +22,7 @@ import paynt.synthesizer.smpmc.checker
 import paynt.synthesizer.smpmc.encoding
 import paynt.synthesizer.smpmc.result
 import paynt.synthesizer.smpmc.theory
+import paynt.synthesizer.statistic
 import paynt.synthesizer.synthesizer
 import paynt.task
 import paynt.utils.error_handling
@@ -57,6 +59,8 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
         # robust synthesis: the universally quantified parameters, and the robust space found by the last run
         self.forall_parameters: list[int] = []
         self.robust_assignment: paynt.parameter_space.parameter_space.ParameterSpace | None = None
+        # --smpmc-verify-robust: whether AR confirmed the robust assignment of the last run, None if not checked
+        self.robust_verified: bool | None = None
         if self.constraint.name == "exists_forall":
             self._init_forall_parameters()
 
@@ -215,20 +219,27 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
         logger.warning("no usable worst-case bound for the robust policy, computing its worst case by AR")
         return paynt.synthesizer.smpmc._utils.worst_case_by_ar(self.colored_mdp, optimality, robust_assignment), True
 
+    def finish_run(self, result: paynt.result.Result) -> list[str]:
+        """Report the robust assignment, and verify it by AR if asked to."""
+        if self.robust_assignment is None:
+            return []
+        if result.value is None:
+            logger.info(f"robust assignment, every member satisfies the specification: {self.robust_assignment}")
+            details = ["robust assignment: every member satisfies the specification"]
+        else:
+            logger.info(f"robust assignment, worst case {result.value} over its members: {self.robust_assignment}")
+            details = [f"robust assignment: worst case {paynt.synthesizer.statistic.Statistic.rounded(result.value)} over its members"]
+        if self.task.verify_robust:
+            self.robust_verified = paynt.synthesizer.smpmc._utils.verify_robust(self.colored_mdp, self.task, self.robust_assignment, result.value)
+            details.append(f"robustness verified by AR: {self.robust_verified}")
+        return details
+
     @paynt.task.runs_on_specification_copy
     def run(self, optimum_threshold: Any = None) -> paynt.synthesizer.smpmc.result.SmpmcResult:
         """Also reports the robust space: synthesize() collapses best_assignment to one member of it (and double-checks that one)."""
         self.robust_assignment = None
+        self.robust_verified = None
         result = super().run(optimum_threshold)
-        robust_verified = None
-        if self.robust_assignment is not None:
-            if result.value is None:
-                logger.info(f"robust assignment, every member satisfies the specification: {self.robust_assignment}")
-            else:
-                logger.info(f"robust assignment, worst case {result.value} over its members: {self.robust_assignment}")
-            if self.task.verify_robust:
-                robust_verified = paynt.synthesizer.smpmc._utils.verify_robust(self.colored_mdp, self.task, self.robust_assignment, result.value)
-                logger.info(f"robustness verified by AR: {robust_verified}")
         return paynt.synthesizer.smpmc.result.SmpmcResult(
             success=result.success,
             value=result.value,
@@ -238,5 +249,5 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
             stopped_by=result.stopped_by,
             optimum_bounds=result.optimum_bounds,
             robust_assignment=self.robust_assignment,
-            robust_verified=robust_verified,
+            robust_verified=self.robust_verified,
         )

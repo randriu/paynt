@@ -36,6 +36,22 @@ def safe_division(dividend: float, divisor: float) -> float:
         return dividend / APPROX_ZERO
 
 
+SEPARATOR = "--------------------"
+
+
+def summary_block(sections: list[str]) -> str:
+    """The summary that a run prints once, at its end: the sections (blocks of lines) separated by an empty line."""
+    body = "\n\n".join(section.strip("\n") for section in sections if section.strip("\n"))
+    return f"{SEPARATOR}\nSynthesis summary:\n{body}\n{SEPARATOR}\n"
+
+
+def specification_summary(specification: paynt.specification.property.Specification) -> str:
+    lines = [f"constraint {i + 1}: {str(f)}" for i, f in enumerate(specification.constraints)]
+    if specification.has_optimality:
+        lines.append(f"optimality objective: {str(specification.optimality)}")
+    return "\n".join(lines)
+
+
 class Statistic:
     """General computation stats."""
 
@@ -100,6 +116,12 @@ class Statistic:
 
         self.parameter_space_size: int | None = None
         self.synthesis_timer = paynt.utils.timer.Timer()
+        # a run that makes several searches (e.g. one per tree depth) prints the summary of its last one, set up to cover the whole run: the time of the
+        # run, a line naming its searches, the counts of the earlier ones (see include), and lines that the run adds under the result
+        self.run_time: float | None = None
+        self.searches: str | None = None
+        self.undecided_earlier = 0
+        self.details: list[str] = []
         self.status_horizon: float = Statistic.status_period_seconds
         self.mdp_checks_at_start = (Statistic.mdp_checks, Statistic.mdp_checks_stopped_by_cap)
         self.certified_checks_at_start = (Statistic.certified_checks, Statistic.invalid_certificates)
@@ -214,14 +236,38 @@ class Statistic:
         self.synthesis_timer.stop()
         self.evaluations = evaluations
 
+    def include(self, earlier: Statistic) -> None:
+        """Add the counts of earlier, an earlier search of the same run, so that the summary of this search covers both."""
+        if earlier.iterations_dtmc is not None:
+            self.iterations_dtmc = (self.iterations_dtmc or 0) + earlier.iterations_dtmc
+            self.acc_size_dtmc += earlier.acc_size_dtmc
+        if earlier.iterations_mdp is not None:
+            self.iterations_mdp = (self.iterations_mdp or 0) + earlier.iterations_mdp
+            self.acc_size_mdp += earlier.acc_size_mdp
+        if earlier.iterations_game is not None:
+            self.iterations_game = (self.iterations_game or 0) + earlier.iterations_game
+            self.acc_size_game += earlier.acc_size_game
+        # the counters of the process: count from the start of the earlier search
+        self.mdp_checks_at_start = earlier.mdp_checks_at_start
+        self.certified_checks_at_start = earlier.certified_checks_at_start
+        self.undecided_earlier += earlier.undecided_count()
+        if self.synthesized_assignment is None:
+            # the run has found one
+            self.synthesized_assignment = earlier.synthesized_assignment
+
+    def undecided_count(self) -> int:
+        return self.undecided_earlier + sum(parameter_space.size for parameter_space in self.synthesizer.undecided)
+
+    def search_line(self, label: str) -> str:
+        """One line on this search, for a run that makes several and prints one summary at its end."""
+        assert self.synthesizer.explored is not None and self.parameter_space_size is not None
+        explored = int(self.synthesizer.explored / self.parameter_space_size * 100)
+        result = self.get_summary_synthesis().split("\n")[0]
+        size = self.colored_mdp.parameter_space.size_or_order
+        return f"{label}: {result}, explored {explored} % of {size} designs in {round(self.synthesis_timer.time, 2)} s"
+
     def get_summary_specification(self) -> str:
-        spec = self.task.specification
-        specification = ""
-        if len(spec.constraints) > 0:
-            specification += "\n".join([f"constraint {i + 1}: {str(f)}" for i, f in enumerate(spec.constraints)]) + "\n"
-        if spec.has_optimality:
-            specification += f"optimality objective: {str(spec.optimality)}\n"
-        return specification
+        return specification_summary(self.task.specification)
 
     def get_summary_iterations(self) -> str:
         iterations = ""
@@ -249,6 +295,9 @@ class Statistic:
         cap = paynt.specification.property.Property.max_minmax_iterations
         return f"MDP checks stopped at the iteration cap ({cap} iterations) before converging: {stopped} of {checks}\n"
 
+    def get_summary_counts(self) -> str:
+        return self.get_summary_iterations() + self.get_summary_iteration_cap() + self.get_summary_certificates()
+
     def get_summary_certificates(self) -> str:
         checks = Statistic.certified_checks - self.certified_checks_at_start[0]
         if checks == 0:
@@ -262,7 +311,7 @@ class Statistic:
 
     def get_summary_synthesis(self) -> str:
         spec = self.task.specification
-        undecided = sum(parameter_space.size for parameter_space in self.synthesizer.undecided)
+        undecided = self.undecided_count()
         undecided_line = f"\nundecided designs (sound model checking could not decide them): {undecided}" if undecided else ""
         stopped = self.synthesizer.stopped_by is not None
         if spec.optimality is not None and spec.optimality.optimum is not None:
@@ -277,7 +326,8 @@ class Statistic:
             result = f"feasible: {'unknown' if undecided else 'no'}"
         bounds = self.synthesizer.optimum_bounds()
         bounds_line = f"\nbounds: {self.interval(bounds)}" if bounds is not None else ""
-        return f"{result}{bounds_line}{undecided_line}"
+        details = "".join(f"\n{line}" for line in self.details)
+        return f"{result}{bounds_line}{undecided_line}{details}"
 
     @classmethod
     def interval(cls, bounds: paynt.specification.bounds.Bounds) -> str:
@@ -293,36 +343,33 @@ class Statistic:
         members_sat = sum([evaluation.parameter_space.size for evaluation in self.evaluations if evaluation.sat])
         members_total = self.colored_mdp.parameter_space.size
         members_sat_percentage = int(round(members_sat / members_total * 100, 0))
-        undecided = sum(parameter_space.size for parameter_space in self.synthesizer.undecided)
+        undecided = self.undecided_count()
         undecided_text = f", {undecided} undecided (sound model checking could not decide them)" if undecided else ""
         stopped_text = ", evaluation stopped early" if self.synthesizer.stopped_by is not None else ""
-        return f"satisfied {members_sat}/{members_total} members ({members_sat_percentage}%){undecided_text}{stopped_text}"
+        details = "".join(f"\n{line}" for line in self.details)
+        return f"satisfied {members_sat}/{members_total} members ({members_sat_percentage}%){undecided_text}{stopped_text}{details}"
 
     def get_summary(self) -> str:
-        specification = self.get_summary_specification()
-
         assert self.synthesizer.explored is not None and self.parameter_space_size is not None
         fraction_explored = int((self.synthesizer.explored / self.parameter_space_size) * 100)
-        explored = f"explored: {fraction_explored} %"
-
-        underlying_mdp_states = self.colored_mdp.underlying_mdp.nr_states
-        underlying_mdp_actions = self.colored_mdp.underlying_mdp.nr_choices
-        design_space = (
+        time = self.synthesis_timer.time if self.run_time is None else self.run_time
+        run = [f"method: {self.synthesizer.method_name}, synthesis time: {round(time, 2)} s"]
+        if self.searches is not None:
+            run.append(self.searches)
+        underlying_mdp = self.colored_mdp.underlying_mdp
+        run.append(
             f"number of holes: {self.colored_mdp.parameter_space.num_parameters}, "
             f"parameter space size: {self.colored_mdp.parameter_space.size_or_order}, "
-            f"underlying MDP: {underlying_mdp_states} states / {underlying_mdp_actions} actions"
+            f"underlying MDP: {underlying_mdp.nr_states} states / {underlying_mdp.nr_choices} actions"
         )
-        timing = f"method: {self.synthesizer.method_name}, synthesis time: {round(self.synthesis_timer.time, 2)} s"
-
-        iterations = self.get_summary_iterations() + self.get_summary_iteration_cap() + self.get_summary_certificates()
+        run.append(f"explored: {fraction_explored} %")
+        run_section = "\n".join(run) + "\n" + self.get_summary_counts()
 
         if self.job_type == "synthesis":
             result = self.get_summary_synthesis()
         else:
             result = self.get_summary_evaluation()
-
-        sep = "--------------------\n"
-        return f"{sep}Synthesis summary:\n{specification}\n{timing}\n{design_space}\n{explored}\n{iterations}\n{result}\n{sep}"
+        return summary_block([self.get_summary_specification(), run_section, result])
 
     def print(self) -> None:
         logger.info(f"\n{self.get_summary()}")

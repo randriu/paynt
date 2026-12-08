@@ -92,7 +92,7 @@ class TestSynthesizerSmpmcCli:
         )
         assert result.returncode == 0, result.stderr
         assert "method: SMPMC" in result.stdout
-        assert "the synthesized tree has value 0.4845045" in result.stdout
+        assert "tree: depth 0, 0 decision nodes, value 0.484505" in result.stdout
 
     def test_dtnest_has_no_smpmc_engine(self):
         project = os.path.dirname(get_sketch_paths("tests/dt-orchard")[0])

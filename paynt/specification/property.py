@@ -488,8 +488,8 @@ class OptimalityProperty(Property):
         self.reset()
 
     def __str__(self) -> str:
-        eps = f"[eps = {self.epsilon}]" if self.epsilon > 0 else ""
-        return f"{str(self.formula)} {eps}"
+        eps = f" [eps = {self.epsilon}]" if self.epsilon > 0 else ""
+        return f"{str(self.formula)}{eps}"
 
     def copy(self) -> OptimalityProperty:
         new_property = OptimalityProperty(self.property_copy(), self.epsilon, self.use_exact)

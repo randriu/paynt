@@ -13,6 +13,7 @@ import paynt.parser.sketch as sketch
 import paynt.pomdp
 import paynt.pomdp.decpomdp
 import paynt.pomdp.posmg
+from paynt.parser.drn_parser import DrnParser
 
 from paynt.examples import paynt_models_dir
 
@@ -110,19 +111,23 @@ def test_a_missing_sketch_is_reported(tmp_path):
         sketch.Sketch.load_sketch(str(tmp_path / "missing.templ"), str(tmp_path / "missing.props"))
 
 
-def test_parsing_writes_nothing_next_to_the_sketch(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("project", "owner", "reader"),
+    [("tests/smpmc-tiny", stormpy, "parse_prism_program"), ("tests/posmg-mec-test", DrnParser, "read_drn")],
+)
+def test_parsing_writes_nothing_next_to_the_sketch(tmp_path, monkeypatch, project, owner, reader):
     """Another run may read the same folder at the same time, and the folder may be read-only."""
-    folder = tmp_path / "smpmc-tiny"
-    shutil.copytree(os.path.join(paynt_models_dir, "tests/smpmc-tiny"), folder)
+    folder = tmp_path / "project"
+    shutil.copytree(os.path.join(paynt_models_dir, project), folder)
     before = sorted(os.listdir(folder))
     seen = []
-    parse = stormpy.parse_prism_program
+    read = getattr(owner, reader)
 
-    def parse_and_look(path, *args, **kwargs):
+    def read_and_look(path, *args, **kwargs):
         seen.append(sorted(os.listdir(folder)))
-        return parse(path, *args, **kwargs)
+        return read(path, *args, **kwargs)
 
-    monkeypatch.setattr(stormpy, "parse_prism_program", parse_and_look)
+    monkeypatch.setattr(owner, reader, read_and_look)
     sketch.Sketch.load_sketch(str(folder / "sketch.templ"), str(folder / "sketch.props"))
     assert seen and all(listing == before for listing in seen)
 

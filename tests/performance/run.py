@@ -24,7 +24,7 @@ MODELS = ROOT / "models" / "performance-test"
 LOG_PREFIX = r"^(?:\S+ \S+ - \S+ - )?"
 RESULT = re.compile(
     LOG_PREFIX + r"(optimum: .*|feasible: .*|satisfied \d+/\d+ members|no admissible tree found|built: .*"
-    r"|the synthesized tree has value .*|final tree has value .*|robust assignment, worst case \S+)",
+    r"|tree: .*|robust assignment, worst case \S+)",
     re.MULTILINE,
 )
 ITERATIONS = re.compile(r"^(Game|MDP|DTMC) stats: .*iterations: (\d+)$", re.MULTILINE)

@@ -66,7 +66,11 @@ class TestTreeEnumeration:
 
     def test_every_design_is_searched_once(self, monkeypatch):
         explored = []
-        monkeypatch.setattr(paynt.synthesizer.statistic.Statistic, "print", lambda stat: explored.append(stat.synthesizer.explored / stat.parameter_space_size))
+        monkeypatch.setattr(
+            paynt.synthesizer.statistic.Statistic,
+            "search_line",
+            lambda stat, label: explored.append(stat.synthesizer.explored / stat.parameter_space_size) or "",
+        )
         monkeypatch.setattr(paynt.utils.timer.GlobalTimer, "global_timer", paynt.utils.timer.Timer())
         factory, task = load_sketch("tests/dt-maze", task_kwargs={"tree_depth": 2, "tree_enumeration": True})
         result = paynt.dt.DtSynthesizer(factory, task).run()

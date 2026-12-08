@@ -284,19 +284,29 @@ class Synthesizer:
 
     @paynt.task.runs_on_specification_copy
     def run(self, optimum_threshold: Any = None) -> paynt.result.Result:
-        assignment = self.synthesize(optimum_threshold=optimum_threshold, keep_optimum=True)
+        assignment = self.synthesize(optimum_threshold=optimum_threshold, keep_optimum=True, print_stats=False)
         value = self.best_assignment_value
         selected_choices = None
         if assignment is not None and assignment.size == 1:
             selected_choices = self.colored_mdp.selected_choices(assignment, self.task.specification)
-        optimum_bounds = self.optimum_bounds()
-        self._reset_best_assignment()
-        return paynt.result.Result(
+        result = paynt.result.Result(
             success=assignment is not None,
             value=value,
             assignment=assignment,
             selected_choices=selected_choices,
             undecided=list(self.undecided),
             stopped_by=self.stopped_by,
-            optimum_bounds=optimum_bounds,
+            optimum_bounds=self.optimum_bounds(),
         )
+        assert self.stat is not None
+        self.stat.details = self.finish_run(result)
+        self.stat.print()
+        self._reset_best_assignment()
+        return result
+
+    def finish_run(self, result: paynt.result.Result) -> list[str]:
+        """What a run does after its search, before it prints its summary; to be overridden.
+
+        :returns: the lines that the summary adds under the result
+        """
+        return []
