@@ -16,6 +16,7 @@ import pytest
 
 from tests.helpers.engines import wrong_answers
 from tests.helpers.reference import Reference
+from tests.helpers.storm_bugs import xfail_random_path
 
 MARGIN = Fraction(1, 1000)
 SKETCHES = int(os.environ.get("PAYNT_RANDOM_SKETCHES", "25"))
@@ -73,6 +74,7 @@ def random_specification(rng, sketch_path):
     """Properties on the goal: one or two constraints, an objective, or an objective with a constraint; a probability may be of reaching the goal without the
     state to avoid, or of reaching it given that the condition is reached."""
     path = rng.choice(['F "goal"', '!"avoid" U "goal"', '"safe" U "goal"', 'F "goal" || F "condition"'])
+    xfail_random_path(path)
     # every design may be skipped, or never reach the condition
     probabilities = [design.values[0] for design in Reference(sketch_path, [f"P=? [{path}]"]).designs if design.values[0] is not None] or [Fraction(0)]
     costs = [design.values[0] for design in Reference(sketch_path, ['R{"cost"}=? [F "goal"]']).designs]

@@ -23,6 +23,7 @@ import paynt.synthesizer.synthesizer_onebyone
 from tests.helpers.engines import wrong_answers
 from tests.helpers.models import general_colored_mdp, get_sketch_paths, load_sketch
 from tests.helpers.reference import read_properties
+from tests.helpers.storm_bugs import conditional_dtmc_crash, until_debug_abort
 
 
 @dataclass(frozen=True)
@@ -34,13 +35,13 @@ class Case:
     known_wrong: dict = field(default_factory=dict)
 
 
-def case(project, props, sketch_name="sketch.templ", relative_error=0, known_wrong=None, id=None):
+def case(project, props, sketch_name="sketch.templ", relative_error=0, known_wrong=None, id=None, marks=()):
     """:param props: a properties file of the project, or the properties themselves"""
     sketch_path = get_sketch_paths(project, sketch_name)[0]
     properties = tuple(read_properties(get_sketch_paths(project, props_name=props)[1]) if isinstance(props, str) else props)
     if id is None:
         id = f"{project.removeprefix('tests/')}/{props}" if isinstance(props, str) else f"{sketch_name.removesuffix('.templ')}: {'; '.join(props)}"
-    return pytest.param(Case(sketch_path, properties, relative_error, known_wrong or {}), id=id)
+    return pytest.param(Case(sketch_path, properties, relative_error, known_wrong or {}), id=id, marks=marks)
 
 
 def edge_case(sketch_name, *properties, **kwargs):
@@ -96,12 +97,12 @@ CASES = [
     edge_case("probability-hole.templ", 'Pmax=? [F "goal"]'),
     # an until formula: checked as it is if a state where neither side holds can reach the goal, as reaching the goal otherwise
     edge_case("until.templ", 'Pmax=? [!"bad" U "goal"]'),
-    edge_case("until.templ", 'Pmin=? [!"bad" U "goal"]'),
-    edge_case("until.templ", 'P>=0.4 [!"bad" U "goal"]'),
-    edge_case("until.templ", 'P<=0.4 [!"bad" U "goal"]'),
+    edge_case("until.templ", 'Pmin=? [!"bad" U "goal"]', marks=until_debug_abort),
+    edge_case("until.templ", 'P>=0.4 [!"bad" U "goal"]', marks=until_debug_abort),
+    edge_case("until.templ", 'P<=0.4 [!"bad" U "goal"]', marks=until_debug_abort),
     edge_case("until.templ", 'Pmax=? ["ok" U "goal"]'),
     edge_case("until.templ", 'P>=0.1 [F "goal"]', 'Pmax=? ["ok" U "goal"]'),
-    edge_case("until.templ", 'P>=0.4 ["ok" U "goal"]', 'P>=0.4 [F "goal"]'),
+    edge_case("until.templ", 'P>=0.4 ["ok" U "goal"]', 'P>=0.4 [F "goal"]', marks=until_debug_abort),
     # Storm's scheduler for the least cost is not a design of least cost
     edge_case("zero-cost-loop.templ", 'R{"cost"}min=? [F "goal"]'),
     edge_case("zero-cost-loop.templ", 'P>=0.5 [F "goal"]', 'R{"cost"}min=? [F "goal"]'),
@@ -126,7 +127,7 @@ CASES = [
     conditional_case('P<0.25 [F "goal" || F "condition"]'),
     conditional_case('P>=0.25 [F "goal" || F "condition"]', 'R{"steps"}min=? [F "goal"]'),
     # around Storm's problems with conditional properties
-    conditional_case('Pmin=? [F "goal" || F "condition"]', sketch_name="goal-first.templ"),
+    conditional_case('Pmin=? [F "goal" || F "condition"]', sketch_name="goal-first.templ", marks=conditional_dtmc_crash),
     conditional_case('Pmin=? [F "goal" || F "condition"]', sketch_name="almost-sure-condition.templ"),
     conditional_case('P<=0.75 [F "goal" || F "condition"]', sketch_name="almost-sure-condition.templ"),
     conditional_case('P>=-0.1 [F "goal" || F "condition"]', sketch_name="threshold.templ"),
