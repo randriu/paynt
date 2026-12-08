@@ -22,6 +22,7 @@ import paynt.utils.conditional
 
 from tests.helpers.models import get_sketch_paths, load_sketch
 from tests.helpers.reference import Reference
+from tests.helpers.storm_bugs import conditional_scheduler
 
 PROJECT = "tests/conditional"
 METHODS = ["onebyone", "ar", "smpmc"]
@@ -202,6 +203,7 @@ class TestObjectiveDecidedAgainstTheOptimum:
         result = paynt.utils.conditional.decide_improvement(mdp, prop, 0.5)
         assert result.sat and result.result.has_scheduler()
 
+    @conditional_scheduler
     @pytest.mark.parametrize("use_exact", [False, True])
     def test_ar_improves_on_the_optimum_without_the_best_case(self, use_exact, monkeypatch):
         decide = paynt.utils.conditional.decide_improvement
@@ -255,6 +257,7 @@ class TestSchedulerSelection:
         scheduler = mdp.model_check_property(prop).result.get_scheduler()
         assert colored_mdp.scheduler_selection(mdp, scheduler, prop) == [[0, 1]]
 
+    @conditional_scheduler
     def test_a_state_that_reaches_the_condition_almost_surely_takes_the_choice_that_attains_the_value(self, tmp_path):
         """In almost-sure-condition.templ, Storm's scheduler for the least value takes h=0 in s=0 (value 1) and keeps h=2 (value 1/2) for after the
         condition."""
