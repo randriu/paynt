@@ -11,7 +11,7 @@ Most folders mirror `paynt/`: `dt/`, `mdp_family/`, `model/`, `parameter_space/`
 | `coloring/` | colorings: `Coloring`, `ColoringGeneral`, `ColoringBuilder`, custom and incomplete colorings, choice formulas |
 | `cli/` | the command line: in this process (`test_cli.py`, with the exports read back), or in a process of its own, so that a crash or an abort at exit fails one test |
 | `soundness/` | every engine against the reference answers, on tiny and on random sketches; known wrong answers are expected failures, so that a fix shows up |
-| `helpers/` | `models.py` loads the models of `models/`, `reference.py` model-checks every design of a tiny sketch on its own, `engines.py` runs every engine and compares it with that, `formulas.py` makes random coloring formulas |
+| `helpers/` | `models.py` loads the models of `models/`, `reference.py` model-checks every design of a tiny sketch on its own, `engines.py` runs every engine and compares it with that, `formulas.py` makes random coloring formulas, `storm_bugs.py` marks the tests that Storm's bugs make fail |
 | `performance/` | the weekly benchmarks, not run by pytest |
 
 ## Loading models
