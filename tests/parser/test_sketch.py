@@ -136,3 +136,43 @@ def test_a_umb_archive_loads_as_the_model_in_it(tmp_path):
     (tmp_path / "sketch.props").write_text('Pmax=? [F "goal"]\n')
     factory, _task = sketch.Sketch.load_sketch(str(tmp_path / "model.umb"), str(tmp_path / "sketch.props"))
     assert factory.build().underlying_mdp.nr_states == model.nr_states
+
+
+class TestProperties:
+    def test_a_line_may_hold_several_properties(self, tmp_path):
+        (tmp_path / "sketch.props").write_text('R{"time"}<=4 [F "arrived"]; R{"energy"}min=? [F "arrived"];\n')
+        _factory, task = sketch.Sketch.load_sketch(get_sketch_paths("tests/time-energy")[0], str(tmp_path / "sketch.props"))
+        assert len(task.specification.constraints) == 1 and task.specification.has_optimality
+
+    def test_given_properties_are_read_instead_of_the_file(self, tmp_path):
+        """The target s=2 is a variable of the program."""
+        _factory, task = sketch.Sketch.load_sketch(
+            get_sketch_paths("tests/time-energy")[0], str(tmp_path / "missing.props"), properties='R{"time"}<=4 [F s=2]\nR{"energy"}min=? [F s=2]'
+        )
+        assert len(task.specification.constraints) == 1 and task.specification.has_optimality
+
+    @pytest.mark.parametrize(
+        ("model", "properties"),
+        [("umb", 'P>=0.5 [F "goal"]; Pmax=? [F "goal"]'), ("drn", '<<0>> P>=0.5 [F "goal"]; <<0>> Pmax=? [F "goal"]')],
+    )
+    def test_given_properties_are_read_for_a_model_file(self, tmp_path, model, properties):
+        _factory, task = sketch.Sketch.load_sketch(model_file(tmp_path, model), None, properties=properties)
+        assert len(task.specification.constraints) == 1 and task.specification.has_optimality
+
+    @pytest.mark.parametrize("model", ["umb", "drn"])
+    def test_a_property_that_does_not_parse_is_reported_for_a_model_file(self, tmp_path, model):
+        """Not as a file of no known format."""
+        with pytest.raises(RuntimeError, match="Parsing error"):
+            sketch.Sketch.load_sketch(model_file(tmp_path, model), None, properties='Pmax=? [F "goal"')
+
+
+def model_file(tmp_path, model):
+    """The model of dt-maze as a UMB archive, or the POSMG of posmg-mec-test, a DRN file."""
+    if model == "drn":
+        return get_sketch_paths("tests/posmg-mec-test")[0]
+    options = stormpy.BuilderOptions()
+    options.set_build_choice_labels(True)
+    options.set_build_state_valuations(True)
+    built = stormpy.build_model(stormpy.parse_prism_program(get_sketch_paths("tests/dt-maze")[0]), options=options)
+    stormpy.io.export_to_umb(built, str(tmp_path / "model.umb"))
+    return str(tmp_path / "model.umb")
