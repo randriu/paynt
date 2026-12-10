@@ -6,7 +6,8 @@ build-backend = "scikit_build_core.build"
 name = "paynt"
 description = "PAYNT - Probabilistic progrAm sYNThesizer"
 readme = "README.md"
-license.file = "LICENSE"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 dynamic = ["version"]
 authors = [
     { name = "R. Andriushchenko", email = "iandri@fit.vut.cz" },

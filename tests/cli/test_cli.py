@@ -9,6 +9,7 @@ import re
 import shutil
 import signal
 
+import click
 import pytest
 import stormpy
 from click.testing import CliRunner
@@ -182,21 +183,24 @@ def test_sigint_is_caught_unless_saynt_runs(monkeypatch, args, caught):
 
 
 class TestAnErrorInTheInput:
-    """Is shown as its message, as a wrong option is, without a traceback."""
+    """Becomes a click error, which click shows as its message, as a wrong option, without a traceback."""
 
-    def invoke(self, monkeypatch, *args):
+    def error(self, monkeypatch, *args):
         monkeypatch.setattr(paynt.utils.timer.GlobalTimer, "global_timer", None)
-        return CliRunner().invoke(paynt.cli.paynt_run, [str(arg) for arg in args])
+        # click returns the error instead of printing it, so the test does not depend on how the terminal shows it
+        result = CliRunner().invoke(paynt.cli.paynt_run, [str(arg) for arg in args], standalone_mode=False)
+        assert isinstance(result.exception, click.ClickException), repr(result.exception)
+        return result.exception.message
 
     def test_an_unsupported_option(self, monkeypatch):
-        result = self.invoke(monkeypatch, os.path.join(paynt_models_dir, "tests/time-energy"), "--method", "cegis", "--exact")
-        assert result.exit_code == 1
-        assert "CEGIS (also inside hybrid) does not support exact synthesis" in result.output
-        assert "Traceback" not in result.output
+        message = self.error(monkeypatch, os.path.join(paynt_models_dir, "tests/time-energy"), "--method", "cegis", "--exact")
+        assert "CEGIS (also inside hybrid) does not support exact synthesis" in message
 
     def test_a_sketch_that_does_not_parse_says_where(self, monkeypatch, tmp_path):
         (tmp_path / "sketch.templ").write_text("dtmc\nmodule m\n s : [0..1] init 0;\n [] s=0 -> (s=1);\nendmodule\n")
         (tmp_path / "sketch.props").write_text("P=? [F s=1]\n")
-        result = self.invoke(monkeypatch, tmp_path)
-        assert result.exit_code == 1
-        assert "Parsing error at 4:11" in result.output
+        assert "Parsing error at 4:11" in self.error(monkeypatch, tmp_path)
+
+    def test_dtnest_has_no_smpmc_engine(self, monkeypatch):
+        message = self.error(monkeypatch, os.path.join(paynt_models_dir, "tests/dt-orchard"), "--method", "smpmc", "--dtnest")
+        assert message.startswith("--dtnest does not support method 'smpmc'")
