@@ -277,6 +277,8 @@ class DtNest(DtSynthesizer):
                 subtree_task = paynt.task.SynthesisTask.from_specification(subtree_spec, use_exact=self.colored_mdp.use_exact)
                 subtree_colored_mdp_factory = DtColoredMdpFactory(submdp.model, self.colored_mdp_factory.build_task)
                 assert subtree_task.specification.optimality is not None
+                # eps_optimum_threshold already carries DtNest's own error; the user's relative error would raise the bar further
+                subtree_task.specification.optimality.epsilon = 0
                 subtree_task.specification.optimality.update_optimum(eps_optimum_threshold)
                 # initial_depth=0: this construction's own tree is only ever used to inspect depth-invariant
                 # feature_info below (state_is_relevant_bv/action_labels, fixed once in the factory's own

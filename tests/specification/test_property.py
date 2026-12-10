@@ -116,6 +116,12 @@ class TestHelpers:
         assert worse == pytest.approx(0.5, abs=paynt.specification.property.Property.model_checking_precision)
         assert worse < 0.5 if direction == "max" else worse > 0.5
 
+    @pytest.mark.parametrize(("direction", "threshold"), [("max", -9), ("min", -11)])
+    def test_a_relative_error_moves_the_threshold_of_a_negative_optimum_to_the_harder_side(self, direction, threshold):
+        prop = paynt.specification.property.OptimalityProperty(stormpy.parse_properties(f'R{direction}=? [F "goal"]')[0], epsilon=0.1)
+        prop.update_optimum(-10)
+        assert prop.threshold == pytest.approx(threshold)
+
     def test_only_a_game_property_has_a_game_formula(self, posmg_test_game, smpmc_tiny):
         assert posmg_test_game.task.get_property().has_game_formula
         assert not smpmc_tiny.task.get_property().has_game_formula
