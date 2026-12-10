@@ -63,11 +63,11 @@ def construct_reward_property(reward_name: str, minimizing: bool, target_label: 
     return OptimalityProperty(formula, 0)
 
 
-def construct_discounted_reward_property(reward_name: str, minimizing: bool, discount_factor: float) -> OptimalityProperty:
+def construct_discounted_reward_property(reward_name: str, minimizing: bool, discount_factor: float, relative_error: float = 0) -> OptimalityProperty:
     direction = "min" if minimizing else "max"
     formula_str = 'R{"' + reward_name + '"}' + f"{direction}=? [Cdiscount={discount_factor}]"
     formula = stormpy.parse_properties(formula_str)[0]
-    return OptimalityProperty(formula, 0)
+    return OptimalityProperty(formula, relative_error)
 
 
 def construct_specification(stormpy_properties: list[Any], relative_error: float = 0, use_exact: bool = False) -> Specification:
@@ -528,10 +528,11 @@ class OptimalityProperty(Property):
 
     def update_optimum(self, optimum: Any) -> None:
         self.optimum = optimum
+        # relative to the optimum's magnitude, so that a negative optimum moves the threshold to the harder side too
         if self.minimizing:
-            self.threshold = optimum * (1 - self.epsilon)
+            self.threshold = optimum - self.epsilon * abs(optimum)
         else:
-            self.threshold = optimum * (1 + self.epsilon)
+            self.threshold = optimum + self.epsilon * abs(optimum)
 
     def suboptimal_value(self) -> Any:
         assert self.optimum is not None

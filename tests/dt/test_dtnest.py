@@ -14,13 +14,13 @@ from tests.helpers.models import get_sketch_paths, load_sketch
 RANDOM = 0.48451914218945663
 
 
-def _dtnest_task_and_factory(properties_string, error_threshold=0.05, timeout=30):
+def _dtnest_task_and_factory(properties_string, error_threshold=0.05, timeout=30, relative_error=0):
     """The task, the dtnest settings and the factory of dt-orchard with the given properties."""
     sketch_path, _ = get_sketch_paths("tests/dt-orchard")
     prism = stormpy.parse_prism_program(sketch_path, prism_compatibility=True)
     properties = stormpy.parse_properties(properties_string, prism)
     explicit_model = paynt.model.model_builder.ModelBuilder.from_prism(prism, None, False)
-    task = paynt.task.SynthesisTask(properties, timeout=timeout)
+    task = paynt.task.SynthesisTask(properties, timeout=timeout, relative_error=relative_error)
     build_task = paynt.dt.dtnest.DtNestTask(error_threshold=error_threshold)
     factory = paynt.dt.DtColoredMdpFactory(explicit_model, build_task)
     return task, build_task, factory
@@ -62,6 +62,15 @@ class TestDtNestConstraintHandling:
         task, build_task, factory = _dtnest_task_and_factory('P>=0.5 [F "goal"]; P<=0.9 [F "goal"]')
         with pytest.raises(ValueError):
             paynt.dt.dtnest.synthesize(factory, task, build_task)
+
+
+def test_the_relative_error_does_not_raise_the_bar_for_subtrees():
+    # dtnest's own error already sets the value a subtree must reach; the relative error of 0.3 would put it above the optimum
+    task, build_task, factory = _dtnest_task_and_factory('Pmax=? [F "goal"]', relative_error=0.3)
+    build_task.max_subtree_depth = 1
+    result = paynt.dt.dtnest.synthesize(factory, task, build_task)
+    # the tree of the optimal scheduler, kept when no subtree replaces a part of it, has about 300 decision nodes; replacing subtrees gives about 20
+    assert len(result.tree.collect_nonterminals()) < 100
 
 
 def _node(identifier, old_identifier):

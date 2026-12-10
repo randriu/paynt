@@ -16,7 +16,7 @@ import paynt.pomdp.posmg
 
 from paynt.examples import paynt_models_dir
 
-from tests.helpers.models import get_sketch_paths
+from tests.helpers.models import get_sketch_paths, load_sketch
 
 
 class TestSketch:
@@ -45,6 +45,12 @@ class TestSketch:
         assert type(factory) is factory_class
         assert not hasattr(factory, "colored_mdp")
         assert not hasattr(factory, "current_memory_size")
+
+
+def test_a_cassandra_model_without_properties_keeps_the_relative_error():
+    # dectiger has no properties file, so its discounted reward becomes the objective
+    _, task = load_sketch("tests/decpomdp-dectiger", sketch_name="dectiger.dpomdp", relative_error=0.1)
+    assert task.specification.optimality.epsilon == 0.1
 
 
 RANGES = """dtmc

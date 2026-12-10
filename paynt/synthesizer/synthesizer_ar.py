@@ -265,13 +265,13 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             return self.check_conditional_objective(node, model)
         result = paynt.specification.property_result.MdpOptimalityResult(opt)
 
-        # the best case: no design does better
+        # the best case: no design does better; with a relative error, a node whose best case does not beat the threshold is not worth exploring
         result.primary = model.model_check_property(opt)
         if several_designs and opt.best_case_is_unknown(result.primary.value):
             # some design may improve the optimum, unless the least reward is infinite too: then no design surely reaches the target
             improves = model.model_check_property(opt, alt=True).value != math.inf
         else:
-            improves = result.primary.improves_optimum
+            improves = result.primary.sat
         if improves is False:
             result.can_improve = False
             return result
@@ -304,8 +304,8 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             # it never surely reaches the target, the other designs may: the best case is infinite, or Storm's scheduler for a finite one is not the best (for
             # a minimized reward it can pick a choice that leaves the target unreachable)
             pass
-        elif res.optimality_result.improves_optimum is False:
-            # it does not improve the optimum, so no design does
+        elif res.optimality_result.sat is False:
+            # it does not beat the threshold, so no design does
             result.can_improve = False
         elif not several_designs or mdp.is_deterministic:
             # the designs all behave like it: it violates a constraint, or it is undecided
@@ -329,7 +329,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         opt = spec.optimality
         assert opt is not None
         result = paynt.specification.property_result.MdpOptimalityResult(opt)
-        bound = opt.optimum
+        bound = opt.threshold
         while True:
             result.primary = paynt.utils.conditional.decide_improvement(model, opt, bound)
             # if no design improves on the bound, the design found last, if any, is the best of the node

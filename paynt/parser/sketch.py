@@ -146,7 +146,7 @@ class Sketch:
                             prop.discount_factor_correction = prop.extract_discount_factor_from_formula()
                 else:
                     optimality = paynt.specification.property.construct_discounted_reward_property(
-                        decpomdp_manager.reward_model_name, decpomdp_manager.reward_minimizing, decpomdp_manager.discount_factor
+                        decpomdp_manager.reward_model_name, decpomdp_manager.reward_minimizing, decpomdp_manager.discount_factor, relative_error
                     )
                     # same correction as above, but the discount value is already known here directly --
                     # no need to parse it back out of the formula this function just built.
