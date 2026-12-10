@@ -41,6 +41,8 @@ class IterativeMemorySynthesizer:
         self.best_assignment: paynt.parameter_space.parameter_space.ParameterSpace | None = None
         self.best_assignment_value: Any = None
         self.best_memory_size: int | None = None
+        # what stopped the run: it searches ever larger memory sizes until a limit or SIGINT
+        self.stopped_by: str | None = None
 
     def synthesize(
         self, parameter_space: paynt.parameter_space.parameter_space.ParameterSpace, print_stats: bool = True
@@ -65,8 +67,13 @@ class IterativeMemorySynthesizer:
     def strategy_iterative(self) -> None:
         mem_size = self.colored_mdp_factory.build_task.memory_size
         self.stat = None
+        self.stopped_by = None
         while True:
-            if paynt.utils.timer.GlobalTimer.time_limit_reached() or paynt.utils.timer.Interrupt.requested:
+            if paynt.utils.timer.Interrupt.requested:
+                self.stopped_by = "SIGINT"
+            elif paynt.utils.timer.GlobalTimer.time_limit_reached():
+                self.stopped_by = "the time limit"
+            if self.stopped_by is not None:
                 break
             logger.info(f"Synthesizing optimal k={mem_size} controller ...")
 
@@ -77,6 +84,8 @@ class IterativeMemorySynthesizer:
             self.synthesize(self.colored_mdp.parameter_space, print_stats=False)
             assert self.stat is not None
             self.stat.searches = f"memory sizes searched: {self.colored_mdp_factory.build_task.memory_size} to {mem_size}"
+            # the search of this memory size stopped at a limit, which would stop the next one too
+            self.stopped_by = self.stat.synthesizer.stopped_by
 
             mem_size += 1
 
@@ -88,8 +97,10 @@ class IterativeMemorySynthesizer:
         if self.task.export_synthesis_filename_base is not None:
             logger.info(f"--export-synthesis is not yet supported for {type(self).__name__} (only for SAYNT)")
         result = self.build_result()
+        result.stopped_by = self.stopped_by
         if self.stat is not None:
             self.stat.run_time = run_timer.read()
+            self.stat.stopped_by = self.stopped_by
             if self.best_memory_size is not None:
                 self.stat.details = [f"best controller found with memory size {self.best_memory_size}"]
             self.stat.print()

@@ -122,6 +122,9 @@ class Statistic:
         self.searches: str | None = None
         self.undecided_earlier = 0
         self.details: list[str] = []
+        # set by such a run if its last search alone does not tell: why the run stopped before it finished, and the bounds known on its optimum
+        self.stopped_by: str | None = None
+        self.optimum_bounds: paynt.specification.bounds.Bounds | None = None
         self.status_horizon: float = Statistic.status_period_seconds
         self.mdp_checks_at_start = (Statistic.mdp_checks, Statistic.mdp_checks_stopped_by_cap)
         self.certified_checks_at_start = (Statistic.certified_checks, Statistic.invalid_certificates)
@@ -309,11 +312,15 @@ class Statistic:
     def rounded(value: Any) -> Any:
         return value if isinstance(value, stormpy.Rational) else round(value, 6)
 
+    def run_stopped_by(self) -> str | None:
+        """Why the run stopped before it finished, None if it finished."""
+        return self.stopped_by if self.stopped_by is not None else self.synthesizer.stopped_by
+
     def get_summary_synthesis(self) -> str:
         spec = self.task.specification
         undecided = self.undecided_count()
         undecided_line = f"\nundecided designs (sound model checking could not decide them): {undecided}" if undecided else ""
-        stopped = self.synthesizer.stopped_by is not None
+        stopped = self.run_stopped_by() is not None
         if spec.optimality is not None and spec.optimality.optimum is not None:
             result = f"optimum: {self.rounded(spec.optimality.optimum)}"
             if stopped:
@@ -324,7 +331,7 @@ class Statistic:
             result = "feasible: unknown (search stopped early)"
         else:
             result = f"feasible: {'unknown' if undecided else 'no'}"
-        bounds = self.synthesizer.optimum_bounds()
+        bounds = self.optimum_bounds if self.optimum_bounds is not None else self.synthesizer.optimum_bounds()
         bounds_line = f"\nbounds: {self.interval(bounds)}" if bounds is not None else ""
         details = "".join(f"\n{line}" for line in self.details)
         return f"{result}{bounds_line}{undecided_line}{details}"
@@ -345,7 +352,7 @@ class Statistic:
         members_sat_percentage = int(round(members_sat / members_total * 100, 0))
         undecided = self.undecided_count()
         undecided_text = f", {undecided} undecided (sound model checking could not decide them)" if undecided else ""
-        stopped_text = ", evaluation stopped early" if self.synthesizer.stopped_by is not None else ""
+        stopped_text = ", evaluation stopped early" if self.run_stopped_by() is not None else ""
         details = "".join(f"\n{line}" for line in self.details)
         return f"satisfied {members_sat}/{members_total} members ({members_sat_percentage}%){undecided_text}{stopped_text}{details}"
 

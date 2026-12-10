@@ -11,6 +11,7 @@ import paynt.synthesizer.statistic
 import paynt.utils.error_handling
 import paynt.utils.timer
 import paynt.model.model
+import paynt.specification.bounds
 
 import paynt.dt.result
 from paynt.dt.synthesizer_ar_dt import SynthesizerARDt
@@ -54,7 +55,11 @@ def _run_dt_map_scheduler(
     simplify_tree(dt_synthesizer.best_tree, dt_synthesizer.colored_mdp.feature_info)
 
     return paynt.dt.result.DtResult(
-        success=dt_synthesizer.best_tree is not None, value=dt_synthesizer.best_tree_value, tree=dt_synthesizer.best_tree, undecided=dt_synthesizer.undecided
+        success=dt_synthesizer.best_tree is not None,
+        value=dt_synthesizer.best_tree_value,
+        tree=dt_synthesizer.best_tree,
+        undecided=dt_synthesizer.undecided,
+        stopped_by=dt_synthesizer.stopped_by,
     )
 
 
@@ -66,8 +71,14 @@ def _run_dtpaynt(
 
     simplify_tree(dt_synthesizer.best_tree, dt_synthesizer.colored_mdp.feature_info)
 
+    assert dt_synthesizer.stat is not None
     return paynt.dt.result.DtResult(
-        success=dt_synthesizer.best_tree is not None, value=dt_synthesizer.best_tree_value, tree=dt_synthesizer.best_tree, undecided=dt_synthesizer.undecided
+        success=dt_synthesizer.best_tree is not None,
+        value=dt_synthesizer.best_tree_value,
+        tree=dt_synthesizer.best_tree,
+        undecided=dt_synthesizer.undecided,
+        stopped_by=dt_synthesizer.stopped_by,
+        optimum_bounds=dt_synthesizer.stat.synthesizer.optimum_bounds(),
     )
 
 
@@ -112,6 +123,10 @@ class DtSynthesizer:
         self.best_tree_value: Any = None
         # the statistic of the last search, counting in the earlier ones (see count_search)
         self.stat: paynt.synthesizer.statistic.Statistic | None = None
+        # what stopped the search for a tree before it finished, None if it finished (see paynt.result.Result.stopped_by)
+        self.stopped_by: str | None = None
+        # whether the last search was of the trees of the depth asked for, which contain the smaller ones
+        self.searched_the_depth = False
 
     # whether the summary of the last search, counting in the earlier ones, is the summary of the run: yes for the trees of increasing depth, which
     # contain the smaller ones
@@ -144,13 +159,17 @@ class DtSynthesizer:
                 values += f", {baseline} scheduler: {rounded(baseline_value)}, relative value of the tree: {rounded(relative)}"
         return [tree, values]
 
-    def print_summary(self, run_time: float, details: list[str]) -> None:
+    def print_summary(self, run_time: float, details: list[str], optimum_bounds: paynt.specification.bounds.Bounds | None = None) -> None:
         """Print the one summary of the run."""
         if self.stat is not None and self.searches_cover_the_run:
             self.stat.run_time = run_time
             self.stat.details = details
+            self.stat.stopped_by = self.stopped_by
+            self.stat.optimum_bounds = optimum_bounds
             self.stat.print()
             return
+        if self.stopped_by is not None:
+            details = ["search stopped early", *details]
         run = f"method: {self.method_name}, synthesis time: {round(run_time, 2)} s\n"
         if self.stat is not None:
             run += self.stat.get_summary_counts()
@@ -185,6 +204,8 @@ class DtSynthesizer:
         synthesizer.synthesize(keep_optimum=True, timeout=timeout, print_stats=False)
         assert synthesizer.stat is not None
         self.count_search(synthesizer.stat)
+        self.stopped_by = synthesizer.stopped_by
+        self.searched_the_depth = True
         self.undecided += synthesizer.undecided
         if synthesizer.best_assignment is not None:
             info = cast(paynt.dt._utils.DtInfo, self.colored_mdp.feature_info)
@@ -197,6 +218,7 @@ class DtSynthesizer:
     ) -> None:
         self.best_tree = self.best_tree_value = None
         self.stat = None
+        self.stopped_by = None
 
         if max_depth is None:
             max_depth = self.build_task.tree_depth + 1
@@ -256,6 +278,8 @@ class DtSynthesizer:
 
             self.count_search(synthesizer.stat, f"tree depth {depth}")
             synthesizer.stat.searches = f"tree depths searched: 0 to {depth}"
+            self.stopped_by = synthesizer.stopped_by
+            self.searched_the_depth = depth == max_depth - 1
             if new_assignment_synthesized:
                 self.best_tree = info.decision_tree
                 self.best_tree.root.associate_assignment(best_assignment)
@@ -268,7 +292,9 @@ class DtSynthesizer:
                 ):
                     break
 
-            if synthesizer.resource_limit_reached() or tree_sequence_timer is not None and tree_sequence_timer.time_limit_reached():
+            # after the last depth, the search has finished
+            if depth < max_depth - 1 and (synthesizer.resource_limit_reached() or tree_sequence_timer is not None and tree_sequence_timer.time_limit_reached()):
+                self.stopped_by = synthesizer.stopped_by or "the time limit"
                 break
 
     def map_scheduler(self, scheduler_choices: Any, tree_depth: int | None = None) -> None:
@@ -279,6 +305,7 @@ class DtSynthesizer:
         """
         if tree_depth is None:
             tree_depth = self.build_task.tree_depth
+        self.stopped_by = None
         for depth in range(tree_depth + 1):
             self.colored_mdp = self.colored_mdp_factory.reset_tree(depth, enable_harmonization=False)
             synthesizer = SynthesizerARDt(self.colored_mdp, self.task)
@@ -295,7 +322,8 @@ class DtSynthesizer:
                     self.best_tree_value = synthesizer.best_assignment_value
                     break
 
-            if synthesizer.resource_limit_reached():
+            if depth < tree_depth and synthesizer.resource_limit_reached():
+                self.stopped_by = synthesizer.stopped_by
                 break
 
     @paynt.task.runs_on_specification_copy
@@ -303,6 +331,7 @@ class DtSynthesizer:
         run_timer = paynt.utils.timer.Timer()
         run_timer.start()
         self.stat = None
+        self.stopped_by = None
         scheduler_choices = None
         if self.build_task.scheduler_path is None:
             paynt_mdp = paynt.model.model.Mdp(self.colored_mdp.underlying_mdp)
@@ -355,6 +384,36 @@ class DtSynthesizer:
             logger.info(f"printing the synthesized tree below:\n{self.best_tree.to_string()}")
             if self.task.export_synthesis_filename_base is not None:
                 self.export_decision_tree(self.best_tree, self.task.export_synthesis_filename_base)
-        self.print_summary(run_timer.read(), self.summary_details(opt_result_value, random_result_value))
+        optimum_bounds = self.tree_bounds(opt_result_value) if scheduler_choices is None else None
+        self.print_summary(run_timer.read(), self.summary_details(opt_result_value, random_result_value), optimum_bounds)
 
-        return paynt.dt.result.DtResult(success=self.best_tree is not None, value=self.best_tree_value, tree=self.best_tree, undecided=self.undecided)
+        return paynt.dt.result.DtResult(
+            success=self.best_tree is not None,
+            value=self.best_tree_value,
+            tree=self.best_tree,
+            undecided=self.undecided,
+            stopped_by=self.stopped_by,
+            optimum_bounds=optimum_bounds,
+        )
+
+    def tree_bounds(self, scheduler_value: Any) -> paynt.specification.bounds.Bounds | None:
+        """The bounds known on the value of the best tree of the depth asked for: those of the last search if it searched that depth, and the value of the
+        optimal scheduler, scheduler_value, which no tree beats.
+
+        None without an objective.
+        """
+        optimality = self.task.specification.optimality
+        if optimality is None:
+            return None
+        better, worse = (min, max) if optimality.minimizing else (max, min)
+        found = optimality.optimum
+        other = scheduler_value
+        bounds = self.stat.synthesizer.optimum_bounds() if self.searched_the_depth and self.stat is not None else None
+        if bounds is not None:
+            search_other = bounds.lower if optimality.minimizing else bounds.upper
+            if search_other is not None:
+                other = worse(search_other, scheduler_value)
+        if found is not None:
+            other = better(other, found)
+            return paynt.specification.bounds.Bounds(other, found) if optimality.minimizing else paynt.specification.bounds.Bounds(found, other)
+        return paynt.specification.bounds.Bounds(other, None) if optimality.minimizing else paynt.specification.bounds.Bounds(None, other)

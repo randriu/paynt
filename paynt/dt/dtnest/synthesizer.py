@@ -247,8 +247,7 @@ class DtNest(DtSynthesizer):
         current_depth = self.subtree_depth
 
         while (self.depth_fine_tuning and current_depth > 1) or (current_depth == self.subtree_depth):
-            if self.synthesis_timer.time_limit_reached() or paynt.utils.timer.Interrupt.requested:
-                logger.info("timeout reached or interrupted")
+            if self.limit_reached():
                 break
 
             logger.info(f"starting iteration with subtree depth {current_depth}")
@@ -259,8 +258,7 @@ class DtNest(DtSynthesizer):
             )
 
             while len(node_queue) > 0 and current_iter < self.max_iter:
-                if self.synthesis_timer.time_limit_reached() or paynt.utils.timer.Interrupt.requested:
-                    logger.info("timeout reached or interrupted")
+                if self.limit_reached():
                     break
 
                 logger.info(f"starting iteration {current_iter} with {len(node_queue)} nodes in node queue")
@@ -436,11 +434,24 @@ class DtNest(DtSynthesizer):
         self.best_tree = info.tree_helper_tree
         self.best_tree_value = result.optimality_result.value
 
+    def limit_reached(self) -> bool:
+        """Whether the search stops before it finished: at the time limit or on SIGINT."""
+        assert self.synthesis_timer is not None
+        if paynt.utils.timer.Interrupt.requested:
+            self.stopped_by = "SIGINT"
+        elif self.synthesis_timer.time_limit_reached():
+            self.stopped_by = "the time limit"
+        else:
+            return False
+        logger.info(f"stopping the search: {self.stopped_by}")
+        return True
+
     @paynt.task.runs_on_specification_copy
     def run(self, optimum_threshold: Any = None) -> DtResult:
         run_timer = paynt.utils.timer.Timer()
         run_timer.start()
         self.stat = None
+        self.stopped_by = None
         # see initialize_settings's comment: DtNest always actually gets a DtNestTask
         build_task: DtNestTask = self.build_task  # type: ignore[assignment]
         info = cast(DtInfo, self.colored_mdp.feature_info)
@@ -541,4 +552,4 @@ class DtNest(DtSynthesizer):
             )
         self.print_summary(run_timer.read(), details)
 
-        return DtResult(success=self.best_tree is not None, value=self.best_tree_value, tree=self.best_tree)
+        return DtResult(success=self.best_tree is not None, value=self.best_tree_value, tree=self.best_tree, stopped_by=self.stopped_by)

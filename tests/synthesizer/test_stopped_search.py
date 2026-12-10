@@ -6,12 +6,14 @@ import types
 import pytest
 import z3
 
+import paynt.api
+import paynt.dt
 import paynt.specification.bounds
 import paynt.specification.property
 import paynt.synthesizer.synthesizer
 import paynt.utils.timer
 
-from tests.helpers.models import load_colored_mdp
+from tests.helpers.models import load_colored_mdp, load_sketch
 
 # the optimum of time-energy/optimality.props
 LEAST_ENERGY = 4.0
@@ -145,3 +147,62 @@ def test_sigint_that_z3_catches_stops_smpmc(monkeypatch):
     with paynt.utils.timer.Interrupt.catching():
         result = paynt.synthesizer.synthesizer.Synthesizer.for_method(colored_mdp, task, "smpmc").run()
     assert result.stopped_by == "SIGINT"
+
+
+@pytest.fixture
+def sigint(monkeypatch):
+    monkeypatch.setattr(paynt.utils.timer.GlobalTimer, "global_timer", paynt.utils.timer.Timer())
+    monkeypatch.setattr(paynt.utils.timer.Interrupt, "requested", True)
+
+
+class TestRunsOfSeveralSearches:
+    """The result of a run that makes several searches says that it stopped early."""
+
+    def test_a_tree(self, sigint):
+        factory, task = load_sketch("tests/dt-maze", task_kwargs={"tree_depth": 2})
+        assert paynt.dt.DtSynthesizer(factory, task).run().stopped_by == "SIGINT"
+
+    def test_dtnest(self, sigint, caplog):
+        caplog.set_level("INFO")
+        factory, task = load_sketch("tests/dt-maze", task_kwargs={"tree_depth": 2})
+        assert paynt.api.get_synthesizer(factory, task, dtnest=True).run().stopped_by == "SIGINT"
+        assert "search stopped early" in caplog.messages[-1]
+
+    def test_a_policy_tree(self, sigint):
+        factory, task = load_sketch("tests/mdp-family-rocks-4-2")
+        result = paynt.api.get_synthesizer(factory, task).run()
+        assert result.stopped_by == "SIGINT" and not result.success
+
+    def test_the_memory_sizes(self, sigint):
+        factory, task = load_sketch("tests/pomdp-maze")
+        assert paynt.api.get_synthesizer(factory, task, fsc_synthesis=True).run().stopped_by == "SIGINT"
+
+
+# the value of the optimal scheduler of dt-maze, which minimizes
+DT_MAZE_SCHEDULER = 6.88946
+
+
+def test_a_finished_tree_search_has_the_optimum(monkeypatch):
+    monkeypatch.setattr(paynt.utils.timer.GlobalTimer, "global_timer", paynt.utils.timer.Timer())
+    factory, task = load_sketch("tests/dt-maze", task_kwargs={"tree_depth": 2})
+    result = paynt.dt.DtSynthesizer(factory, task).run()
+    assert result.stopped_by is None
+    assert result.optimum_bounds == paynt.specification.bounds.Bounds(result.value, result.value)
+
+
+def test_trees_not_searched_are_bounded_by_the_optimal_scheduler(monkeypatch):
+    """SIGINT after the trees of depth 0: those of depths 1 and 2 are not searched."""
+    monkeypatch.setattr(paynt.utils.timer.GlobalTimer, "global_timer", paynt.utils.timer.Timer())
+    count_search = paynt.dt.DtSynthesizer.count_search
+
+    def count_and_stop(synthesizer, stat, label=None):
+        count_search(synthesizer, stat, label)
+        monkeypatch.setattr(paynt.utils.timer.Interrupt, "requested", True)
+
+    monkeypatch.setattr(paynt.dt.DtSynthesizer, "count_search", count_and_stop)
+    factory, task = load_sketch("tests/dt-maze", task_kwargs={"tree_depth": 2, "tree_enumeration": True})
+    result = paynt.dt.DtSynthesizer(factory, task).run()
+    assert result.stopped_by == "SIGINT"
+    assert result.tree.get_depth() == 0
+    assert result.optimum_bounds.upper == result.value
+    assert result.optimum_bounds.lower == pytest.approx(DT_MAZE_SCHEDULER, rel=1e-4)

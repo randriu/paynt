@@ -270,7 +270,8 @@ def paynt_run(
             dtmc_precision=dtmc_precision,
         )
         synthesizer = paynt.api.get_synthesizer(colored_mdp_factory, task, method, fsc_synthesis, storm_control, dtnest)
-        with paynt.utils.timer.Interrupt.catching():
+        # SAYNT does not stop at a first SIGINT, so it gets the usual one, which aborts at once
+        with paynt.utils.timer.Interrupt.catching() if storm_control is None else contextlib.nullcontext():
             synthesizer.run(optimum_threshold)
             interrupted = paynt.utils.timer.Interrupt.requested
 

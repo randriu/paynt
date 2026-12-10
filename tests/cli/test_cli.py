@@ -14,6 +14,7 @@ import stormpy
 from click.testing import CliRunner
 
 import paynt
+import paynt.api
 import paynt.cli
 import paynt.parser.sketch
 import paynt.specification.property
@@ -161,6 +162,23 @@ def test_a_run_stopped_by_sigint_reports_and_exits_with_130(monkeypatch, caplog)
     result = CliRunner().invoke(paynt.cli.paynt_run, [os.path.join(paynt_models_dir, "tests/time-energy")])
     assert result.exit_code == 130
     assert "feasible: unknown (search stopped early)" in caplog.text
+
+
+@pytest.mark.parametrize(("args", "caught"), [([], True), (["--storm-pomdp"], False)])
+def test_sigint_is_caught_unless_saynt_runs(monkeypatch, args, caught):
+    """SAYNT does not stop at a first SIGINT, so a SIGINT aborts it at once."""
+    monkeypatch.setattr(paynt.utils.timer.GlobalTimer, "global_timer", None)
+    handler = signal.getsignal(signal.SIGINT)
+    seen = []
+
+    class Synthesizer:
+        def run(self, optimum_threshold):
+            seen.append(signal.getsignal(signal.SIGINT) is not handler)
+
+    monkeypatch.setattr(paynt.api, "get_synthesizer", lambda *args: Synthesizer())
+    result = CliRunner().invoke(paynt.cli.paynt_run, [os.path.join(paynt_models_dir, "tests/pomdp-maze"), *args])
+    assert result.exit_code == 0, repr(result.exception)
+    assert seen == [caught]
 
 
 class TestAnErrorInTheInput:

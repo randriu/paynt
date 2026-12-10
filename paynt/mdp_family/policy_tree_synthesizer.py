@@ -377,7 +377,7 @@ class PolicyTreeSynthesizer(paynt.synthesizer.synthesizer.Synthesizer):
     def run(self, optimum_threshold: Any = None) -> paynt.mdp_family.result.PolicyTreeResult:
         evaluations = self.evaluate()
         success = len(evaluations) > 0 and all(evaluation.sat for evaluation in evaluations)
-        return paynt.mdp_family.result.PolicyTreeResult(success, policy_tree=self.policy_tree, undecided=list(self.undecided))
+        return paynt.mdp_family.result.PolicyTreeResult(success, policy_tree=self.policy_tree, undecided=list(self.undecided), stopped_by=self.stopped_by)
 
     def export_evaluation_result(self, evaluations: list[Any], export_filename_base: str) -> None:
         import json
