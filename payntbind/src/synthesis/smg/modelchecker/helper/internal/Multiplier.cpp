@@ -1,108 +1,62 @@
-/* 
- * code in this file was taken from TEMPEST (https://github.com/PrangerStefan/TempestSynthesis)
- */
-
 #include "Multiplier.h"
-
-#include <storm/utility/macros.h>
-#include <storm/exceptions/IllegalArgumentException.h>
-#include <storm/utility/SignalHandler.h>
-#include <storm/utility/ProgressMeasurement.h>
-
-#include "GmmxxMultiplier.h"
-#include "NativeMultiplier.h"
 
 namespace synthesis {
 
     template<typename ValueType>
-    Multiplier<ValueType>::Multiplier(storm::storage::SparseMatrix<ValueType> const& matrix) : matrix(matrix) {
+    Multiplier<ValueType>::Multiplier(storm::Environment const& env, storm::storage::SparseMatrix<ValueType> const& matrix)
+        : matrix(matrix), multiplier(storm::solver::MultiplierFactory<ValueType>().create(env, matrix)) {
         // Intentionally left empty.
     }
 
     template<typename ValueType>
-    void Multiplier<ValueType>::clearCache() const {
-        cachedVector.reset();
+    void Multiplier<ValueType>::multiply(
+        storm::Environment const& env, std::vector<ValueType> const& x, std::vector<ValueType> const* b, std::vector<ValueType>& result
+    ) const {
+        multiplier->multiply(env, x, b, result);
     }
 
     template<typename ValueType>
-    void Multiplier<ValueType>::multiplyAndReduce(storm::Environment const& env, storm::solver::OptimizationDirection const& dir, std::vector<ValueType> const& x, std::vector<ValueType> *b, std::vector<ValueType>& result, std::vector<uint_fast64_t>* choices, storm::storage::BitVector const* dirOverride) const {
-        multiplyAndReduce(env, dir, this->matrix.getRowGroupIndices(), x, b, result, choices, dirOverride);
+    void Multiplier<ValueType>::multiplyAndReduce(
+        storm::Environment const& env, storm::solver::OptimizationDirection dir, std::vector<ValueType> const& x, std::vector<ValueType> const* b,
+        std::vector<ValueType>& result, std::vector<uint64_t>* choices, storm::storage::BitVector const* dirOverride
+    ) const {
+        rowValues.resize(matrix.getRowCount());
+        multiplier->multiply(env, x, b, rowValues);
+        reduce(dir, rowValues, result, choices, dirOverride);
     }
 
     template<typename ValueType>
-    void Multiplier<ValueType>::repeatedMultiply(storm::Environment const& env, std::vector<ValueType>& x, std::vector<ValueType> *b, uint64_t n) const {
-        storm::utility::ProgressMeasurement progress("multiplications");
-        progress.setMaxCount(n);
-        progress.startNewMeasurement(0);
-        for (uint64_t i = 0; i < n; ++i) {
-            progress.updateProgress(i);
-            multiply(env, x, b, x);
-            if (storm::utility::resources::isTerminate()) {
-                STORM_LOG_WARN("Aborting after " << i << " of " << n << " multiplications.");
-                break;
+    void Multiplier<ValueType>::reduce(
+        storm::solver::OptimizationDirection dir, std::vector<ValueType> const& rowValues, std::vector<ValueType>& result, std::vector<uint64_t>* choices,
+        storm::storage::BitVector const* dirOverride
+    ) const {
+        auto const& rowGroupIndices = matrix.getRowGroupIndices();
+        bool overridden = dirOverride != nullptr && !dirOverride->empty();
+        for (uint64_t state = 0; state + 1 < rowGroupIndices.size(); ++state) {
+            uint64_t first = rowGroupIndices[state];
+            uint64_t size = rowGroupIndices[state + 1] - first;
+            if (size == 0) {
+                continue;
             }
-        }
-    }
-
-    template<typename ValueType>
-    void synthesis::Multiplier<ValueType>::reduce(storm::Environment const& env, storm::solver::OptimizationDirection const& dir, std::vector<storm::storage::SparseMatrix<double>::index_type> const& rowGroupIndices, std::vector<ValueType> const& choiceValues, std::vector<ValueType>& result, std::vector<uint_fast64_t>* choices, storm::storage::BitVector const* dirOverride) const {
-        auto choiceValue_it = choiceValues.begin();
-        auto optChoice_it = choiceValues.begin();
-        for(uint state = 0; state < rowGroupIndices.size(); state++) {
-            uint rowGroupSize;
-            if(state == 0) {
-                rowGroupSize = rowGroupIndices[state];
-            } else {
-                rowGroupSize = rowGroupIndices[state] - rowGroupIndices[state - 1];
-            }
-            if(dirOverride != nullptr) {
-                if((dir == storm::OptimizationDirection::Minimize && !dirOverride->get(state)) || (dir == storm::OptimizationDirection::Maximize && dirOverride->get(state))) {
-                    optChoice_it = std::min_element(choiceValue_it, choiceValue_it + rowGroupSize);
-                } else {
-                    optChoice_it = std::max_element(choiceValue_it, choiceValue_it + rowGroupSize);
-                }
-            } else {
-                if(dir == storm::OptimizationDirection::Minimize) {
-                    optChoice_it = std::min_element(choiceValue_it, choiceValue_it + rowGroupSize);
-                } else {
-                    optChoice_it = std::max_element(choiceValue_it, choiceValue_it + rowGroupSize);
+            bool minimize = storm::solver::minimize(dir) != (overridden && dirOverride->get(state));
+            auto better = [minimize](ValueType const& a, ValueType const& b) { return minimize ? a < b : a > b; };
+            // the first best row
+            uint64_t best = 0;
+            for (uint64_t row = 1; row < size; ++row) {
+                if (better(rowValues[first + row], rowValues[first + best])) {
+                    best = row;
                 }
             }
-            result.at(state) = *optChoice_it;
-            if(choices) {
-                choices->at(state) = std::distance(choiceValue_it, optChoice_it);
+            result[state] = rowValues[first + best];
+            if (choices != nullptr) {
+                uint64_t& choice = (*choices)[state];
+                if (choice >= size || better(rowValues[first + best], rowValues[first + choice])) {
+                    choice = best;
+                }
             }
-            choiceValue_it += rowGroupSize;
         }
     }
 
-    template<typename ValueType>
-    std::unique_ptr<synthesis::Multiplier<ValueType>> MultiplierFactory<ValueType>::create(storm::Environment const& env, storm::storage::SparseMatrix<ValueType> const& matrix) {
-        auto type = env.solver().multiplier().getType();
-
-        // Adjust the multiplier type if an eqsolver was specified but not a multiplier
-        if (!env.solver().isLinearEquationSolverTypeSetFromDefaultValue() && env.solver().multiplier().isTypeSetFromDefault()) {
-            bool changed = false;
-            if (env.solver().getLinearEquationSolverType() == storm::solver::EquationSolverType::Gmmxx && type != storm::solver::MultiplierType::ViOperator) {
-                type = storm::solver::MultiplierType::ViOperator;
-                changed = true;
-            } else if (env.solver().getLinearEquationSolverType() == storm::solver::EquationSolverType::Native && type != storm::solver::MultiplierType::Native) {
-                type = storm::solver::MultiplierType::Native;
-                changed = true;
-            }
-            STORM_LOG_INFO_COND(!changed, "Selecting '" + toString(type) + "' as the multiplier type to match the selected equation solver. If you want to override this, please explicitly specify a different multiplier type.");
-        }
-
-        switch (type) {
-            case storm::solver::MultiplierType::ViOperator:
-                return std::make_unique<synthesis::GmmxxMultiplier<ValueType>>(matrix);
-            case storm::solver::MultiplierType::Native:
-                return std::make_unique<synthesis::NativeMultiplier<ValueType>>(matrix);
-        }
-        STORM_LOG_THROW(false, storm::exceptions::IllegalArgumentException, "Unknown MultiplierType");
-    }
-
-    template class synthesis::Multiplier<double>;
-    template class synthesis::MultiplierFactory<double>;
+    template class Multiplier<double>;
 
 }

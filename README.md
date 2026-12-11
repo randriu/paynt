@@ -78,6 +78,8 @@ where ``PROJECT`` is the path to the benchmark folder and the most important opt
 - ``--method [ar|smpmc|cegis|hybrid]``: the synthesis method  [default: ``ar``]
 - ``--timeout INTEGER``: stops the synthesis after this many seconds
 
+Interrupting with SIGINT during the synthesis stops it as the time limit does: PAYNT reports the best design found so far (exit status 130).
+
 Options associated with the synthesis of finite-state controllers (FSCs) for a POMDP include:
 - ``--fsc-memory-size INTEGER``    implicit memory size for (Dec-)POMDP FSCs [default: 1]
 - ``--fsc-synthesis``: enables incremental synthesis of FSCs for a (Dec-)POMDP using iterative exploration of k-FSCs

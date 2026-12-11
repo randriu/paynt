@@ -18,7 +18,6 @@
 
 #include "internal/GameViHelper.h"
 #include "internal/Multiplier.h"
-#include "GameMaximalEndComponentDecomposition.h"
 
 
 namespace synthesis {
@@ -265,10 +264,8 @@ namespace synthesis {
             STORM_LOG_WARN("Next formula does not expect that produceScheduler is set to true.");
         }
         // Create a multiplier for reduction.
-        auto multiplier = synthesis::MultiplierFactory<ValueType>().create(env, transitionMatrix);
-        auto rowGroupIndices = transitionMatrix.getRowGroupIndices();
-        rowGroupIndices.erase(rowGroupIndices.begin());
-        multiplier->reduce(env, goal.direction(), rowGroupIndices, b, result, nullptr, &statesOfCoalition);
+        synthesis::Multiplier<ValueType> multiplier(env, transitionMatrix);
+        multiplier.reduce(goal.direction(), b, result, nullptr, &statesOfCoalition);
         return SMGSparseModelCheckingHelperReturnType<ValueType>(std::move(result), std::move(allStates), nullptr, std::move(choiceValues));
     }
 

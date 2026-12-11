@@ -9,8 +9,10 @@ import paynt.task
 import paynt.parameter_space.parameter_space
 import paynt.synthesizer.synthesizer_ar
 import paynt.synthesizer.synthesizer_hybrid
+import paynt.synthesizer.statistic
 import paynt.utils.timer
 import paynt.result
+import paynt.utils.error_handling
 
 import logging
 
@@ -18,8 +20,6 @@ logger = logging.getLogger(__name__)
 
 
 class IterativeMemorySynthesizer:
-    stat_iterations_field = "iterations_mdp"
-
     def __init__(self, colored_mdp_factory: Any, task: paynt.task.SynthesisTask, method: str = "ar") -> None:
         self.colored_mdp_factory = colored_mdp_factory
         # the factory itself holds no memory-size/colored_mdp state -- this is the one place that tracks it
@@ -32,13 +32,17 @@ class IterativeMemorySynthesizer:
         elif method == "hybrid":
             self.synthesizer = paynt.synthesizer.synthesizer_hybrid.SynthesizerHybrid
         else:
-            raise ValueError(f"unsupported method for FSC synthesis: {method!r}")
-        self.total_iters = 0
+            raise paynt.utils.error_handling.InvalidInputError(f"unsupported method for FSC synthesis: {method!r}")
+        # the statistic of the last search, counting in the earlier ones (see synthesize)
+        self.stat: paynt.synthesizer.statistic.Statistic | None = None
         # best assignment/value found so far across memory-size iterations -- strategy_iterative constructs a
         # fresh inner synthesizer per iteration and discards it, so this is the only place these survive once
         # a later, larger-memory iteration doesn't improve on an earlier one
         self.best_assignment: paynt.parameter_space.parameter_space.ParameterSpace | None = None
         self.best_assignment_value: Any = None
+        self.best_memory_size: int | None = None
+        # what stopped the run: it searches ever larger memory sizes until a limit or SIGINT
+        self.stopped_by: str | None = None
 
     def synthesize(
         self, parameter_space: paynt.parameter_space.parameter_space.ParameterSpace, print_stats: bool = True
@@ -50,16 +54,26 @@ class IterativeMemorySynthesizer:
             # self.task.specification.optimality's current (cross-iteration) optimum
             self.best_assignment = assignment
             self.best_assignment_value = synthesizer.best_assignment_value
+            self.best_memory_size = self.current_memory_size
         assert synthesizer.stat is not None
-        iters = getattr(synthesizer.stat, self.stat_iterations_field)
-        if iters is not None:
-            self.total_iters += iters
+        if not print_stats:
+            # one line for each memory size, one summary of the run at its end
+            logger.info(synthesizer.stat.search_line(f"memory size {self.current_memory_size}"))
+        if self.stat is not None:
+            synthesizer.stat.include(self.stat)
+        self.stat = synthesizer.stat
         return assignment
 
     def strategy_iterative(self) -> None:
         mem_size = self.colored_mdp_factory.build_task.memory_size
+        self.stat = None
+        self.stopped_by = None
         while True:
-            if paynt.utils.timer.GlobalTimer.time_limit_reached():
+            if paynt.utils.timer.Interrupt.requested:
+                self.stopped_by = "SIGINT"
+            elif paynt.utils.timer.GlobalTimer.time_limit_reached():
+                self.stopped_by = "the time limit"
+            if self.stopped_by is not None:
                 break
             logger.info(f"Synthesizing optimal k={mem_size} controller ...")
 
@@ -67,15 +81,30 @@ class IterativeMemorySynthesizer:
                 self.colored_mdp = self.colored_mdp_factory.set_imperfect_memory_size(mem_size)
                 self.current_memory_size = mem_size
 
-            self.synthesize(self.colored_mdp.parameter_space)
+            self.synthesize(self.colored_mdp.parameter_space, print_stats=False)
+            assert self.stat is not None
+            self.stat.searches = f"memory sizes searched: {self.colored_mdp_factory.build_task.memory_size} to {mem_size}"
+            # the search of this memory size stopped at a limit, which would stop the next one too
+            self.stopped_by = self.stat.synthesizer.stopped_by
 
             mem_size += 1
 
+    @paynt.task.runs_on_specification_copy
     def run(self, optimum_threshold: Any = None) -> paynt.result.Result:
+        run_timer = paynt.utils.timer.Timer()
+        run_timer.start()
         self.strategy_iterative()
         if self.task.export_synthesis_filename_base is not None:
             logger.info(f"--export-synthesis is not yet supported for {type(self).__name__} (only for SAYNT)")
-        return self.build_result()
+        result = self.build_result()
+        result.stopped_by = self.stopped_by
+        if self.stat is not None:
+            self.stat.run_time = run_timer.read()
+            self.stat.stopped_by = self.stopped_by
+            if self.best_memory_size is not None:
+                self.stat.details = [f"best controller found with memory size {self.best_memory_size}"]
+            self.stat.print()
+        return result
 
     def build_result(self) -> paynt.result.Result:
         return paynt.result.Result(success=self.best_assignment is not None, value=self.best_assignment_value, assignment=self.best_assignment)

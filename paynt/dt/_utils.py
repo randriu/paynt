@@ -11,6 +11,7 @@ import json
 import paynt.colored_mdp
 import paynt.dt.decision_tree
 import paynt.model.model
+import paynt.parameter_space.parameter_space
 import paynt.task
 import paynt.utils.error_handling
 
@@ -45,6 +46,36 @@ class DtInfo:
     # read site, not because every "dt" colored MDP genuinely has one.
     tree_helper: Any = None
     tree_helper_tree: paynt.dt.decision_tree.DecisionTree | None = None
+
+
+def hint_first(
+    parameter_space: paynt.parameter_space.parameter_space.ParameterSpace,
+    hint_space: paynt.parameter_space.parameter_space.ParameterSpace,
+    info: DtInfo,
+) -> list[paynt.parameter_space.parameter_space.ParameterSpace]:
+    """Split parameter_space into hint_space, one of its subspaces, and disjoint subspaces that cover the rest of it, so that no design is searched twice.
+
+    The options of a variable parameter left out by the hint become contiguous ranges below and above the hint: only a range is a predicate of a decision tree
+    node.
+    """
+    spaces = [hint_space]
+    prefix = parameter_space.copy()
+    for parameter in range(parameter_space.num_parameters):
+        options = parameter_space.parameter_options(parameter)
+        hint_options = hint_space.parameter_options(parameter)
+        if hint_options == options:
+            continue
+        if info.is_variable_parameter[parameter]:
+            assert len(hint_options) == 1
+            position = options.index(hint_options[0])
+            rest_options = [part for part in (options[:position], options[position + 1 :]) if part]
+        else:
+            rest_options = [[option for option in options if option not in hint_options]]
+        for part in rest_options:
+            spaces.append(prefix.assume_parameter_options_copy(parameter, part))
+        prefix.parameter_set_options(parameter, hint_options)
+    assert sum(space.size for space in spaces) == parameter_space.size
+    return spaces
 
 
 # TODO make this so that it works for POMDP observation valuations as well

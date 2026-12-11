@@ -87,13 +87,15 @@ def add_policy_parameters(colored_mdp: paynt.colored_mdp.ColoredMdp) -> tuple[pa
     shared = _shared_action(colored_mdp, choice_to_assignment)
     if shared is not None:
         state, action = shared
-        raise ValueError(
+        raise paynt.utils.error_handling.InvalidInputError(
             f"{requirement}, but in state [{state_names[state]}] some environment enables several choices of action {info.action_labels[action]!r}"
         )
     partial = _partial_action(colored_mdp, choice_to_assignment)
     if partial is not None:
         state, action = partial
-        raise ValueError(f"{requirement}, but in state [{state_names[state]}] action {info.action_labels[action]!r} is enabled in some environments only")
+        raise paynt.utils.error_handling.InvalidInputError(
+            f"{requirement}, but in state [{state_names[state]}] action {info.action_labels[action]!r} is enabled in some environments only"
+        )
 
     nci = mdp.nondeterministic_choice_indices
     for state in range(mdp.nr_states):

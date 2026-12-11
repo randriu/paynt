@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 class SynthesizerCEGIS(paynt.synthesizer.synthesizer.Synthesizer):
     def __init__(self, colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask):
         super().__init__(colored_mdp, task)
+        paynt.utils.error_handling.require_floating_point(task.use_exact, "CEGIS (also inside hybrid)", "use --method ar, onebyone or smpmc")
         paynt.utils.error_handling.require_no_step_bounds(
             task.specification,
             "CEGIS (also inside hybrid)",

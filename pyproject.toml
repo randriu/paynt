@@ -6,7 +6,8 @@ build-backend = "scikit_build_core.build"
 name = "paynt"
 description = "PAYNT - Probabilistic progrAm sYNThesizer"
 readme = "README.md"
-license.file = "LICENSE"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 dynamic = ["version"]
 authors = [
     { name = "R. Andriushchenko", email = "iandri@fit.vut.cz" },
@@ -37,6 +38,9 @@ keywords = [
 [project.urls]
 Homepage = "https://github.com/randriu/paynt"
 "Bug Tracker" = "https://github.com/randriu/paynt/issues"
+
+[project.scripts]
+paynt = "paynt.cli:main"
 
 [project.optional-dependencies]
 numpy = [
@@ -70,8 +74,8 @@ mutation = [
 
 [tool.scikit-build]
 cmake.build-type = "Release"
-build-dir = "build/{wheel_tag}"
 cmake.args = []
+build-dir = "build/{wheel_tag}"
 wheel.packages = ["paynt", "payntbind/lib/payntbind"]
 sdist.include = [
     "payntbind/lib/payntbind/info/_config.py",
@@ -120,9 +124,6 @@ select = ["E", "F", "W", "B", "C4", "UP", "PIE", "RET"]
 [tool.docformatter]
 wrap-summaries = 160
 wrap-descriptions = 160
-
-[project.scripts]
-paynt = "paynt.cli:main"
 
 [tool.mypy]
 python_version = "3.11"

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+from collections.abc import Generator
 from typing import Any
 
 from . import version
@@ -10,6 +12,7 @@ import paynt.utils.version_check
 import paynt.parser.sketch
 import paynt.specification.property
 import paynt.utils.conditional
+import paynt.utils.error_handling
 
 import paynt.pomdp
 import paynt.dt._cli
@@ -87,7 +90,13 @@ def setup_logger(log_path: str | None = None) -> list[logging.Handler]:
 @click.option("--optimum-threshold", type=click.FLOAT, panel="Synthesis", help="known optimum bound")
 @click.option("--precision", type=click.FLOAT, default=1e-4, panel="Synthesis", help="model checking precision for MDPs")
 @click.option("--dtmc-precision", type=click.FLOAT, default=1e-6, panel="Synthesis", help="model checking precision for Markov chains")
-@click.option("--exact", is_flag=True, default=False, panel="Synthesis", help="use exact synthesis (very limited at the moment)")
+@click.option(
+    "--exact",
+    is_flag=True,
+    default=False,
+    panel="Synthesis",
+    help="use exact arithmetic, with --method ar, onebyone or smpmc (not for decision trees or MDP families with the policy tree)",
+)
 @click.option(
     "--sound",
     is_flag=True,
@@ -245,27 +254,43 @@ def paynt_run(
 
     sketch_path = os.path.join(project, sketch)
     properties_path = os.path.join(project, props)
-    colored_mdp_factory, task = paynt.parser.sketch.Sketch.load_sketch(
-        sketch_path,
-        properties_path,
-        export,
-        relative_error,
-        precision,
-        constraint_bound,
-        exact,
-        task_kwargs=task_kwargs,
-        sound=sound,
-        certify=certify,
-        conditional_algorithm=conditional_algorithm,
-        dtmc_precision=dtmc_precision,
-    )
-    synthesizer = paynt.api.get_synthesizer(colored_mdp_factory, task, method, fsc_synthesis, storm_control, dtnest)
-    synthesizer.run(optimum_threshold)
+    with errors_of_the_input():
+        colored_mdp_factory, task = paynt.parser.sketch.Sketch.load_sketch(
+            sketch_path,
+            properties_path,
+            export,
+            relative_error,
+            precision,
+            constraint_bound,
+            exact,
+            task_kwargs=task_kwargs,
+            sound=sound,
+            certify=certify,
+            conditional_algorithm=conditional_algorithm,
+            dtmc_precision=dtmc_precision,
+        )
+        synthesizer = paynt.api.get_synthesizer(colored_mdp_factory, task, method, fsc_synthesis, storm_control, dtnest)
+        # SAYNT does not stop at a first SIGINT, so it gets the usual one, which aborts at once
+        with paynt.utils.timer.Interrupt.catching() if storm_control is None else contextlib.nullcontext():
+            synthesizer.run(optimum_threshold)
+            interrupted = paynt.utils.timer.Interrupt.requested
 
     if profiling:
         assert profiler is not None
         profiler.disable()
         print_profiler_stats(profiler)
+    if interrupted:
+        # the exit status of a program stopped by SIGINT, which tells a script that the search did not finish
+        sys.exit(130)
+
+
+@contextlib.contextmanager
+def errors_of_the_input() -> Generator[None]:
+    """Show an error in what PAYNT is asked to do as click shows a wrong option: its message, without a traceback."""
+    try:
+        yield
+    except paynt.utils.error_handling.PayntError as error:
+        raise click.ClickException(str(error)) from error
 
 
 def print_profiler_stats(profiler: cProfile.Profile) -> None:

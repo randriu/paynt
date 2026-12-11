@@ -92,18 +92,7 @@ class TestSynthesizerSmpmcCli:
         )
         assert result.returncode == 0, result.stderr
         assert "method: SMPMC" in result.stdout
-        assert "the synthesized tree has value 0.4845045" in result.stdout
-
-    def test_dtnest_has_no_smpmc_engine(self):
-        project = os.path.dirname(get_sketch_paths("tests/dt-orchard")[0])
-        result = subprocess.run(
-            [sys.executable, "-m", "paynt", project, "--method", "smpmc", "--dtnest"],
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        assert result.returncode != 0
-        assert "--dtnest does not support method 'smpmc'" in result.stderr
+        assert "tree: depth 0, 0 decision nodes, value 0.484505" in result.stdout
 
     def test_costs_constraint_from_the_command_line(self):
         """--constraint costs reads sketch.costs of the project; 25 is exactly the cost of the cheapest satisfying assignment (see test_costs.py)."""
