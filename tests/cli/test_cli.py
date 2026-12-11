@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 
+import click
 import pytest
 import stormpy
 from click.testing import CliRunner
@@ -43,6 +44,23 @@ def test_a_run_logs_the_optimum_and_a_design_that_attains_it(run_paynt, caplog):
     run_paynt("tests/time-energy", "--props", "optimality.props", "--method", "cegis")
     assert "optimum: 4.0" in caplog.text
     assert any(f"FIRST={first}, SECOND={second}" in caplog.messages for first, second in [(0, 2), (1, 1), (2, 0)])
+
+
+def test_properties_given_on_the_command_line(run_paynt, caplog):
+    """optimality.props of time-energy, on one line."""
+    caplog.set_level("INFO")
+    run_paynt("tests/time-energy", "--prop", 'R{"time"}<=4 [F "arrived"]; R{"energy"}min=? [F s=2]')
+    assert "optimum: 4.0" in caplog.text
+
+
+def test_prop_and_props_are_not_given_together():
+    project = os.path.join(paynt_models_dir, "tests/time-energy")
+    # click returns the error instead of printing it, so the test does not depend on how the terminal shows it
+    result = CliRunner().invoke(
+        paynt.cli.paynt_run, [project, "--props", "optimality.props", "--prop", 'R{"energy"}min=? [F "arrived"]'], standalone_mode=False
+    )
+    assert isinstance(result.exception, click.UsageError)
+    assert "--prop and --props" in result.exception.message
 
 
 def test_the_drn_export_is_the_model_paynt_builds(run_paynt):

@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 class PrismParser:
     @classmethod
     def read_prism(
-        cls, sketch_path: str, properties_path: str, relative_error: float, use_exact: bool = False
+        cls, sketch_path: str, properties_path: str | None, relative_error: float, use_exact: bool = False, properties: str | None = None
     ) -> tuple[Any, Any, paynt.specification.property.Specification, paynt.parameter_space.parameter_space.ParameterSpace | None, Any, Any, Any]:
 
         # parse the program
@@ -46,7 +46,7 @@ class PrismParser:
             prism, parameter_expressions, parameter_space = PrismParser.parse_parameters(prism, expression_parser, parameter_definitions)
         prism = prism.label_unlabelled_commands({})
 
-        specification = PrismParser.parse_specification(properties_path, relative_error, prism, use_exact=use_exact)
+        specification = PrismParser.parse_specification(properties_path, relative_error, prism, use_exact=use_exact, properties=properties)
 
         # construct the underlying model
         coloring = None
@@ -200,45 +200,33 @@ class PrismParser:
         return prism, parameter_expressions, parameter_space
 
     @classmethod
-    def parse_property(cls, line: str, prism: Any = None) -> Any:
-        """Parse a line containing a single PCTL property.
-
-        @return the property or None if no property was detected
-        """
+    def parse_properties(cls, line: str, prism: Any = None) -> list[Any]:
+        """The properties in a line, separated by ';' (none in an empty line or a comment)."""
         if prism is not None:
-            props = stormpy.parse_properties(line, prism)
-        else:
-            props = stormpy.parse_properties(line)
-        if len(props) == 0:
-            return None
-        if len(props) > 1:
-            logger.warning("multiple properties detected on one line, dropping all but the first one")
-        return props[0]
+            return stormpy.parse_properties(line, prism)
+        return stormpy.parse_properties(line)
 
     @classmethod
     def parse_specification(
-        cls, properties_path: str, relative_error: float = 0, prism: Any = None, use_exact: bool = False
+        cls, properties_path: str | None, relative_error: float = 0, prism: Any = None, use_exact: bool = False, properties: str | None = None
     ) -> paynt.specification.property.Specification:
-        """Expecting one property per line.
+        """The properties in the file properties_path, or in the text properties if it is given.
 
-        The line may be terminated with a semicolon. Empty lines or comments are allowed.
+        One or more properties per line, separated by ';'. Empty lines or comments are allowed.
         """
-        if not os.path.isfile(properties_path):
-            raise ValueError(f"the properties file {properties_path} does not exist")
-        logger.info(f"loading properties from {properties_path} ...")
+        if properties is None:
+            if properties_path is None or not os.path.isfile(properties_path):
+                raise ValueError(f"the properties file {properties_path} does not exist")
+            logger.info(f"loading properties from {properties_path} ...")
+            with open(properties_path) as file:
+                properties = file.read()
 
-        with open(properties_path) as file:
-            lines = list(file)
-
-        properties = []
-
-        for line in lines:
-            formula = PrismParser.parse_property(line, prism)
-            if formula is None:
-                continue
-            prop = paynt.specification.property.construct_property(formula, relative_error, use_exact)
-            properties.append(prop)
-
-        specification = paynt.specification.property.Specification(properties)
+        specification = paynt.specification.property.Specification(
+            [
+                paynt.specification.property.construct_property(prop, relative_error, use_exact)
+                for line in properties.splitlines()
+                for prop in PrismParser.parse_properties(line, prism)
+            ]
+        )
         logger.info(f"found the following specification: {specification}")
         return specification

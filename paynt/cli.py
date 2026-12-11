@@ -20,6 +20,8 @@ import paynt.mdp_family._cli
 import paynt.synthesizer.smpmc._cli
 
 import rich_click as click
+from click import get_current_context
+from click.core import ParameterSource
 import sys
 import os
 import cProfile
@@ -77,6 +79,7 @@ def setup_logger(log_path: str | None = None) -> list[logging.Handler]:
 @click.argument("project", type=click.Path(exists=True))
 @click.option("--sketch", default="sketch.templ", show_default=True, panel="Model & specification loading", help="name of the sketch file in the project")
 @click.option("--props", default="sketch.props", show_default=True, panel="Model & specification loading", help="name of the properties file in the project")
+@click.option("--prop", panel="Model & specification loading", help="the properties themselves, instead of a properties file; several separated by ';'")
 @click.option(
     "--constraint-bound",
     type=click.FLOAT,
@@ -164,6 +167,7 @@ def paynt_run(
     project: str,
     sketch: str,
     props: str,
+    prop: str | None,
     relative_error: float,
     optimum_threshold: float | None,
     precision: float,
@@ -203,6 +207,9 @@ def paynt_run(
     smpmc_verify_robust: bool,
     profiling: bool,
 ) -> None:
+
+    if prop is not None and get_current_context().get_parameter_source("props") is not ParameterSource.DEFAULT:
+        raise click.UsageError("--prop and --props both give the properties, use one of them")
 
     profiler = None
     if profiling:
@@ -258,6 +265,7 @@ def paynt_run(
         certify=certify,
         conditional_algorithm=conditional_algorithm,
         dtmc_precision=dtmc_precision,
+        properties=prop,
     )
     synthesizer = paynt.api.get_synthesizer(colored_mdp_factory, task, method, fsc_synthesis, storm_control, dtnest)
     synthesizer.run(optimum_threshold)
