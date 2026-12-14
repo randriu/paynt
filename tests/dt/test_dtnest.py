@@ -66,7 +66,8 @@ class TestDtNestConstraintHandling:
 
 def test_the_relative_error_does_not_raise_the_bar_for_subtrees():
     # dtnest's own error already sets the value a subtree must reach; the relative error of 0.3 would put it above the optimum
-    task, build_task, factory = _dtnest_task_and_factory('Pmax=? [F "goal"]', relative_error=0.3)
+    # a full run takes about 10 s (about a minute on a Debug build)
+    task, build_task, factory = _dtnest_task_and_factory('Pmax=? [F "goal"]', relative_error=0.3, timeout=300)
     build_task.max_subtree_depth = 1
     result = paynt.dt.dtnest.synthesize(factory, task, build_task)
     # the tree of the optimal scheduler, kept when no subtree replaces a part of it, has about 300 decision nodes; replacing subtrees gives about 20
