@@ -384,54 +384,28 @@ class PolicyTree:
             leaf.double_check(colored_mdp, prop, self.policies)
         logger.info("all solutions are OK")
 
-    def print_stats(self) -> None:
-        members_total = self.root.parameter_space.size
+    def size_line(self) -> str:
+        """The size of the tree in one line."""
         num_policies = len(self.policies)
+        return f"policy tree: {len(self.collect_all())} nodes, {num_policies} {'policy' if num_policies == 1 else 'policies'}"
 
-        members_satisfied = 0
-        num_leaves_singleton = 0
+    def summary_lines(self) -> list[str]:
+        """The lines on the tree that the summary of the synthesis adds under the members satisfied."""
         leaves = self.collect_leaves()
-        for node in leaves:
-            if node.parameter_space.size == 1:
-                num_leaves_singleton += 1
-            if node.sat:
-                members_satisfied += node.parameter_space.size
-        satisfied_percentage = round(members_satisfied / members_total * 100, 0)
+        sat_leaves = [node for node in leaves if node.sat]
         undecided_leaves = [node for node in leaves if node.undecided]
-        members_undecided = sum(node.parameter_space.size for node in undecided_leaves)
-        members_unsatisfied = members_total - members_satisfied - members_undecided
+        unsat_leaves = [node for node in leaves if not node.sat and not node.undecided]
 
-        num_nodes = len(self.collect_all())
-        num_leaves = len(leaves)
-        num_leaves_solvable = len(self.collect_sat())
-        num_leaves_unsolvable = num_leaves - num_leaves_solvable - len(undecided_leaves)
-        leaf_solvable_avg: float | str
-        leaf_unsolvable_avg: float | str
-        if num_leaves_solvable > 0:
-            leaf_solvable_avg = round(members_satisfied / num_leaves_solvable, 1)
-        else:
-            leaf_solvable_avg = "NA"
+        def count(nodes: list[Any], kind: str) -> str:
+            if not nodes:
+                return f"0 {kind}"
+            return f"{len(nodes)} {kind} (avg. size {round(sum(node.parameter_space.size for node in nodes) / len(nodes), 1)})"
 
-        if num_leaves_unsolvable > 0:
-            leaf_unsolvable_avg = round(members_unsatisfied / num_leaves_unsolvable, 1)
-        else:
-            leaf_unsolvable_avg = "NA"
-
-        logger.info("--------------------")
-        logger.info("Policy tree summary:")
-        logger.info(
-            "found {} satisfying {} for {}/{} family members ({}%)".format(
-                num_policies, "policy" if num_policies == 1 else "policies", members_satisfied, members_total, satisfied_percentage
-            )
-        )
-        logger.info(f"policy tree has {num_nodes} nodes, {num_leaves} of them are leaves:")
-        logger.info(f"\t  solvable leaves: {num_leaves_solvable} (avg.size: {leaf_solvable_avg})")
-        logger.info(f"\tunsolvable leaves: {num_leaves_unsolvable} (avg.size: {leaf_unsolvable_avg})")
-        logger.info(f"\t singleton leaves: {num_leaves_singleton}")
+        singletons = sum(1 for node in leaves if node.parameter_space.size == 1)
+        counts = f"leaves: {count(sat_leaves, 'solvable')}, {count(unsat_leaves, 'unsolvable')}, {singletons} singletons"
         if undecided_leaves:
-            logger.info(f"\t undecided leaves: {len(undecided_leaves)} ({members_undecided} members, sound model checking could not decide them)")
-
-        logger.info("--------------------")
+            counts += f", {len(undecided_leaves)} undecided (sound model checking could not decide them)"
+        return [self.size_line(), counts]
 
     def discard_unused_policies(self) -> None:
         policy_old_to_new: list[int | None] = [None for _ in self.policies]

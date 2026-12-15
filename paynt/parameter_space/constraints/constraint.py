@@ -11,6 +11,7 @@ import z3
 import paynt.colored_mdp
 import paynt.parameter_space.parameter_space
 import paynt.task
+import paynt.utils.error_handling
 
 import logging
 
@@ -65,7 +66,7 @@ class ConstraintContext:
         Raises a clear, actionable error rather than a confusing AttributeError/TypeError when used from an engine (CEGIS) that has no such predicate.
         """
         if self.viable is None:
-            raise ValueError(
+            raise paynt.utils.error_handling.InvalidInputError(
                 "this constraint requires the SMPMC engine (--method smpmc): it references the "
                 "viable(...) predicate, which only SMPMC's theory-solver integration provides"
             )

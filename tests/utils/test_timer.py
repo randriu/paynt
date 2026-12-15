@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import signal
+
 import pytest
 
 import paynt.utils.timer
@@ -72,3 +75,20 @@ class TestGlobalTimerTimeRemaining:
         paynt.utils.timer.GlobalTimer.start(60)
         clock.now += 15
         assert paynt.utils.timer.GlobalTimer.time_remaining() == pytest.approx(45)
+
+
+class TestInterrupt:
+    def test_sigint_outside_catching_aborts(self):
+        with pytest.raises(KeyboardInterrupt):
+            paynt.utils.timer.Interrupt.request()
+
+    def test_the_first_sigint_asks_to_stop_and_the_second_aborts(self):
+        previous = signal.getsignal(signal.SIGINT)
+        with paynt.utils.timer.Interrupt.catching():
+            # os.kill runs the handler of a signal to this process before it returns
+            os.kill(os.getpid(), signal.SIGINT)
+            assert paynt.utils.timer.Interrupt.requested
+            with pytest.raises(KeyboardInterrupt):
+                os.kill(os.getpid(), signal.SIGINT)
+        assert signal.getsignal(signal.SIGINT) is previous
+        assert not paynt.utils.timer.Interrupt.requested

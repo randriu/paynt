@@ -294,6 +294,12 @@ jobs:
              distro: "macos-15-intel",
              xcode: "latest-stable"
           }
+          # macOS 27 comes as the image of Xcode 27 (ARM only)
+          - {name: "macOS 27, Xcode 27, ARM",
+             os: macos-arm,
+             distro: "xcode-27",
+             xcode: "latest-stable"
+          }
     steps:
       - uses: maxim-lobanov/setup-xcode@v1
         with:

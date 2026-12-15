@@ -30,6 +30,10 @@ def scheduler_scores(
     choice_values = paynt.model.model.ModelIndex.choice_values(mdp.model, prop, result.get_value_vector())
     choices = result.get_scheduler().compute_action_support(mdp.model.nondeterministic_choice_indices)
     expected_visits = paynt.model.model.ModelIndex.compute_expected_visits(mdp.model, prop, choices, disable_expected_visits=task.disable_expected_visits)
+    if prop.use_exact:
+        # a heuristic, which needs no exact numbers
+        choice_values = [float(value) for value in choice_values]
+        expected_visits = [float(value) for value in expected_visits]
     # POMDP has a specialized, hand-optimized scorer for the common posterior-unaware case; every other
     # colored-MDP variant (and posterior-aware POMDPs) uses the generic implementation. Dispatched by
     # feature_kind, not an isinstance check, so this module never needs to import paynt.pomdp.

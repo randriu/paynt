@@ -150,25 +150,25 @@ expected = "feasible: no"
 name = "dt-maze-depth2"
 project = "maze-mdp"
 args = ["--tree-depth", "2"]
-expected = "the synthesized tree has value 20.948148711838865"
+expected = "tree: depth 2, 3 decision nodes, value 20.948149"
 
 [[case]]
 name = "dt-frozenlake-8x8-depth2"
 project = "frozenlake-8x8"
 args = ["--sketch", "model-random.drn", "--props", "discounted.props", "--tree-depth", "2"]
-expected = "the synthesized tree has value 0.3870117876374776"
+expected = "tree: depth 2, 3 decision nodes, value 0.387012"
 
 [[case]]
 name = "dt-resource-gathering-5-depth1"
 project = "resource-gathering-5"
 args = ["--sketch", "model-random.drn", "--props", "discounted.props", "--tree-depth", "1"]
-expected = "the synthesized tree has value -95.13921708639764"
+expected = "tree: depth 1, 1 decision node, value -95.139217"
 
 [[case]]
 name = "dt-maze-steps-depth1"
 project = "maze-steps"
 args = ["--sketch", "model-random.drn", "--props", "discounted.props", "--tree-depth", "1"]
-expected = "the synthesized tree has value -63.22480497099268"
+expected = "tree: depth 1, 1 decision node, value -63.224805"
 
 [[case]]
 name = "dtnest-frozenlake-8x8"

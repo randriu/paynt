@@ -7,6 +7,8 @@ import payntbind
 
 import paynt.specification.bounds
 import paynt.utils.error_handling
+import paynt.utils.numbers
+import copy
 import fractions
 import math
 import operator
@@ -20,12 +22,9 @@ def construct_property(prop: Any, relative_error: float, use_exact: bool = False
     rf = prop.get_raw_formula()
     paynt.utils.error_handling.require_conditional_reachability(rf)
     player_index = None
-    if rf.is_reward_operator_formula and use_exact:
-        raise ValueError("exact synthesis is not supported for reward properties")
-
     if not (rf.is_reward_operator_formula or rf.is_probability_operator_formula) and rf.is_game_formula:
         if use_exact:
-            raise ValueError("exact synthesis is not supported for game properties")
+            raise paynt.utils.error_handling.InvalidInputError("exact synthesis (--exact) is not supported for game properties")
 
         player_index = extract_player_index(rf)
         game_rf = rf
@@ -214,7 +213,8 @@ class Property:
     def above_model_checking_precision(a: Any, b: Any) -> bool:
         """Whether a and b differ by more than model checking tells apart: the precision, or in sound mode the width of the bounds of a converged check (twice
         the precision, relative to a large value), so that the bounds can show it."""
-        if isinstance(a, stormpy.Rational):
+        if isinstance(a, stormpy.Rational) or isinstance(b, stormpy.Rational):
+            # exact mode: every difference counts
             return True
         if not Property.sound:
             return abs(a - b) > Property.model_checking_precision
@@ -374,7 +374,7 @@ class Property:
         return stormpy.logic.Property("", self.property.get_raw_formula().clone(), set())
 
     def copy(self) -> Property:
-        new_property = Property(self.property_copy())
+        new_property = Property(self.property_copy(), self.use_exact)
         new_property.discount_factor_correction = self.discount_factor_correction
         return new_property
 
@@ -415,7 +415,7 @@ class Property:
             stormpy.logic.ComparisonType.GEQ: stormpy.logic.ComparisonType.LESS,
         }[negated_formula.comparison_type]
         stormpy_property_negated = stormpy.logic.Property("", negated_formula, set())
-        negated_property = Property(stormpy_property_negated)
+        negated_property = Property(stormpy_property_negated, self.use_exact)
         negated_property.discount_factor_correction = self.discount_factor_correction
         return negated_property
 
@@ -427,7 +427,7 @@ class Property:
         elif isinstance(target, stormpy.logic.AtomicExpressionFormula):
             target_label = str(target)
         else:
-            raise ValueError(f"unknown type of target expression {str(target)}, expected atomic label or atomic expression")
+            raise paynt.utils.error_handling.InvalidInputError(f"unknown type of target expression {str(target)}, expected atomic label or atomic expression")
         return target_label
 
     def get_reward_name(self) -> str:
@@ -488,8 +488,8 @@ class OptimalityProperty(Property):
         self.reset()
 
     def __str__(self) -> str:
-        eps = f"[eps = {self.epsilon}]" if self.epsilon > 0 else ""
-        return f"{str(self.formula)} {eps}"
+        eps = f" [eps = {self.epsilon}]" if self.epsilon > 0 else ""
+        return f"{str(self.formula)}{eps}"
 
     def copy(self) -> OptimalityProperty:
         new_property = OptimalityProperty(self.property_copy(), self.epsilon, self.use_exact)
@@ -498,16 +498,10 @@ class OptimalityProperty(Property):
 
     def reset(self) -> None:
         self.optimum = None
-        if self.minimizing:
-            if self.use_exact:
-                self.threshold = stormpy.Rational(2)  # TODO: does not work for rewards
-            else:
-                self.threshold = math.inf
+        if self.use_exact:
+            self.threshold = paynt.utils.numbers.Infinity(negative=self.maximizing)
         else:
-            if self.use_exact:
-                self.threshold = stormpy.Rational(-1)  # TODO: does not work for rewards
-            else:
-                self.threshold = -math.inf
+            self.threshold = math.inf if self.minimizing else -math.inf
 
     def meets_op(self, a: Any, b: Any) -> bool:
         """For optimality objective, we want to accept improvements above model checking precision."""
@@ -559,7 +553,7 @@ class OptimalityProperty(Property):
         }[negated_formula.optimality_type]
         negated_formula.set_optimality_type(negate_optimality_type)
         stormpy_property_negated = stormpy.logic.Property("", negated_formula, set())
-        negated_property = OptimalityProperty(stormpy_property_negated, self.epsilon)
+        negated_property = OptimalityProperty(stormpy_property_negated, self.epsilon, self.use_exact)
         negated_property.discount_factor_correction = self.discount_factor_correction
         return negated_property
 
@@ -591,6 +585,11 @@ class Specification:
     def copy(self) -> Specification:
         properties = [p.copy() for p in self.all_properties()]
         return Specification(properties)
+
+    def copy_for_run(self) -> Specification:
+        """A copy whose properties are copies of these with everything kept, unlike copy(): a run updates it instead of this one (see
+        SynthesisTask.specification_copy)."""
+        return Specification([copy.copy(p) for p in self.all_properties()])
 
     def reset(self) -> None:
         if self.optimality is not None:

@@ -24,9 +24,9 @@ class Result:
     selected_choices: Any = None
     # sound mode (--sound): the designs left undecided, as parameter spaces; without an assignment, the answer is unknown if there are any
     undecided: list[paynt.parameter_space.parameter_space.ParameterSpace] = field(default_factory=list)
-    # what stopped the search before it finished (e.g. "the time limit"), None if it finished: then a failure means unknown rather than infeasible, and value
-    # is the best found so far, not proven optimal
+    # what stopped the search before it finished ("the time limit", "the memory limit", "SIGINT", ...), None if it finished: then a failure means unknown
+    # rather than infeasible, and value is the best found so far, not proven optimal
     stopped_by: str | None = None
-    # when the search stopped early and there is an objective: the bounds known on the optimum, None where unknown (as exact as model checking: sound only in
-    # sound mode)
+    # with an objective: the bounds known on the optimum, None where unknown, or None if nothing is known (as exact as model checking: sound only in sound
+    # mode); without an optimality epsilon, a finished search has both at the optimum
     optimum_bounds: paynt.specification.bounds.Bounds | None = None

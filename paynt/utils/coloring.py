@@ -268,6 +268,8 @@ class ChoiceCoverage:
         for state in states:
             colors = [choice_formula(self.coloring, choice, parameter_space) for choice in range(self.row_groups[state], self.row_groups[state + 1])]
             solver = z3.Solver()
+            # SIGINT waits for the check (see paynt.utils.timer.Interrupt) instead of making it answer unknown, read as no state left without a choice
+            solver.set("ctrl_c", False)
             solver.add(domain, z3.Not(z3.Or(colors)))
             if solver.check() == z3.sat:
                 without.append(state)

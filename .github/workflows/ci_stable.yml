@@ -141,6 +141,14 @@ jobs:
              setup_args: "--config-settings=cmake.define.PAYNT_ALLOW_STORM_SYSTEM=OFF",
              optional_libs: "[test]"
           }
+          # macOS 27 comes as the image of Xcode 27 (ARM only)
+          - {name: "MacOS 27, ARM, Release",
+             distro: "xcode-27",
+             xcode: "latest-stable",
+             build_type: "Release",
+             setup_args: "--config-settings=cmake.define.PAYNT_ALLOW_STORM_SYSTEM=OFF",
+             optional_libs: "[test]"
+          }
     runs-on: ${{ matrix.config.distro }}
     steps:
       - uses: maxim-lobanov/setup-xcode@v1

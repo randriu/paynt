@@ -13,6 +13,8 @@ import z3
 # direct name import, see exists.py
 from paynt.parameter_space.constraints.constraint import Constraint, ConstraintContext
 
+import paynt.utils.error_handling
+
 
 class ExistsForallConstraint(Constraint):
     name = "exists_forall"
@@ -20,7 +22,7 @@ class ExistsForallConstraint(Constraint):
     def build(self, ctx: ConstraintContext) -> list[Any]:
         viable = ctx.requires_viable()
         if not ctx.forall_parameters:
-            raise ValueError("exists_forall needs at least one universally quantified parameter")
+            raise paynt.utils.error_handling.InvalidInputError("exists_forall needs at least one universally quantified parameter")
         forall_variables = [ctx.variables[parameter] for parameter in ctx.forall_parameters]
         in_range = ctx.in_range()
         clauses = [in_range, z3.ForAll(forall_variables, z3.Implies(in_range, viable(*ctx.variables)))]
