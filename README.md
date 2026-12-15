@@ -75,6 +75,7 @@ python3 -m paynt PROJECT [OPTIONS]
 where ``PROJECT`` is the path to the benchmark folder and the most important options are:
 - ``--sketch SKETCH``: the file in the ``PROJECT`` folder containing the template description or a POMDP program [default: ``sketch.templ``]
 - ``--props PROPS``: the file in the ``PROJECT`` folder containing synthesis specification [default: ``sketch.props``]
+- ``--prop PROP``: the specification itself instead of a file, several properties separated by ``;``, e.g. ``--prop 'P>=0.9 [F "goal"]; Rmin=? [F "goal"]'``
 - ``--method [ar|smpmc|cegis|hybrid]``: the synthesis method  [default: ``ar``]
 - ``--timeout INTEGER``: stops the synthesis after this many seconds
 

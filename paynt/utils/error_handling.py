@@ -8,6 +8,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import json
+import re
 from collections.abc import Generator, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -250,6 +251,61 @@ def require_markov_chain_for_conditional(model: paynt.model.model.Mdp, propertie
             f"cannot check the conditional property {'; '.join(conditionals)} on a model that still has nondeterminism (an incomplete coloring): Storm's best "
             "scheduler for it has memory, whereas the choices a parameter assignment leaves are to be resolved by a policy without memory"
         )
+
+
+@contextlib.contextmanager
+def storm_parse_error() -> Generator[None]:
+    """Raise an error of Storm parsing the input in the block as InvalidInputError, with Storm's message, which the command line prints without a traceback."""
+    try:
+        yield
+    except RuntimeError as error:
+        raise InvalidInputError(str(error)) from error
+
+
+def require_constraint_or_objective(formula: Any) -> None:
+    """Raise NotImplementedError unless formula is a probability or reward property, ValueError unless it has either a bound or a direction to optimize."""
+    if not (formula.is_probability_operator_formula or formula.is_reward_operator_formula):
+        raise UnsupportedError(f"{formula} is not supported: a property is a probability (P) or a reward (R) property")
+    if formula.has_bound == formula.has_optimality_type:
+        raise InvalidInputError(
+            f'{formula} is neither a constraint with a bound (e.g. P>=0.9 [F "goal"]) nor an objective with a direction (e.g. Pmax=? [F "goal"])'
+        )
+
+
+def require_labels(specification: paynt.specification.property.Specification, labels: set[str]) -> None:
+    """Raise InvalidInputError if a property uses a label that is not one of labels, those of the model."""
+    for prop in specification.all_properties():
+        # Storm prints a label in quotes, as it does the name of a reward model, after R{
+        used = set(re.findall(r'"([^"]*)"', re.sub(r'\{"[^"]*"\}', "", str(prop.formula))))
+        unknown = sorted(used - labels)
+        if unknown:
+            known = f"; it has {', '.join(sorted(labels))}" if len(labels) <= 20 else ""
+            raise InvalidInputError(f"{prop} uses the label {', '.join(unknown)}, which the model does not have{known}")
+
+
+def require_labels_of_program(specification: paynt.specification.property.Specification, program: Any) -> None:
+    """Raise InvalidInputError if a property uses a label that the PRISM program does not define, before Storm builds its model, which stops at such a label."""
+    # Storm's builder adds these to the labels of the program
+    require_labels(specification, {label.name for label in program.labels} | {"init", "deadlock", "overlap_guards"})
+
+
+def require_labels_and_reward_models(specification: paynt.specification.property.Specification, model: Any) -> None:
+    """Raise InvalidInputError if a property uses a label or a reward model that the model does not have, or a reward property names no reward model while the
+    model has several."""
+    require_labels(specification, set(model.labeling.get_labels()))
+    reward_models = sorted(model.reward_models)
+    for prop in specification.all_properties():
+        formula = prop.formula
+        if not formula.is_reward_operator_formula:
+            continue
+        if not reward_models:
+            raise InvalidInputError(f"{prop} is a reward property, but the model has no reward models")
+        if formula.has_reward_model_name() and formula.reward_name not in reward_models:
+            raise InvalidInputError(f"{prop} uses the reward model {formula.reward_name}, which the model does not have; it has {', '.join(reward_models)}")
+        if not formula.has_reward_model_name() and len(reward_models) > 1:
+            raise InvalidInputError(
+                f'{prop} names no reward model, but the model has several: {", ".join(reward_models)}; name one, e.g. R{{"{reward_models[0]}"}}'
+            )
 
 
 def require_conditional_reachability(formula: Any) -> None:

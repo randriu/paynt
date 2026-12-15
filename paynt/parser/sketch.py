@@ -49,7 +49,7 @@ class Sketch:
     def load_sketch(
         cls,
         sketch_path: str,
-        properties_path: str,
+        properties_path: str | None,
         export: str | None = None,
         relative_error: float = 0,
         precision: float = 1e-4,
@@ -60,8 +60,9 @@ class Sketch:
         certify: bool = False,
         conditional_algorithm: str = "default",
         dtmc_precision: float = 1e-6,
+        properties: str | None = None,
     ) -> tuple[Any, paynt.task.SynthesisTask]:
-
+        """:param properties: the properties as text (see PrismParser.parse_specification), read instead of the file properties_path"""
         # this function's real types are heavily branch-dependent (which of the PRISM/DRN/Cassandra parsers
         # ran, and, for PRISM, whether the sketch had parameters) -- kept as Any/Optional rather than forcing
         # every branch's read site to re-narrow a handful of mutually-exclusive control-flow paths
@@ -91,7 +92,6 @@ class Sketch:
             try:
                 logger.info("assuming sketch in UMB format...")
                 explicit_model = stormpy.build_model_from_umb(sketch_path)
-                specification = PrismParser.parse_specification(properties_path, relative_error, use_exact=use_exact)
                 filetype = "umb"
             except paynt.utils.error_handling.PayntError:
                 raise
@@ -101,7 +101,7 @@ class Sketch:
             try:
                 logger.info("assuming sketch in PRISM format...")
                 prism, explicit_model, specification, parameter_space, coloring, jani_unfolder, obs_evaluator = PrismParser.read_prism(
-                    sketch_path, properties_path, relative_error, use_exact
+                    sketch_path, properties_path, relative_error, use_exact, properties
                 )
                 filetype = "prism"
             except SyntaxError as e:
@@ -111,7 +111,6 @@ class Sketch:
             try:
                 logger.info("assuming sketch in DRN format...")
                 explicit_model = paynt.model.model_builder.ModelBuilder.from_drn(sketch_path, use_exact)
-                specification = PrismParser.parse_specification(properties_path, relative_error, use_exact=use_exact)
                 filetype = "drn"
                 project_path = os.path.dirname(sketch_path)
                 valuations_filename = "state-valuations.json"
@@ -138,11 +137,11 @@ class Sketch:
                 if decpomdp_manager is None:
                     raise SyntaxError
                 explicit_model = decpomdp_manager.construct_pomdp()
-                if constraint_bound is not None or os.path.isfile(properties_path):
-                    # a properties file, when it exists, takes precedence over the model's own discount
+                if constraint_bound is not None or properties is not None or (properties_path is not None and os.path.isfile(properties_path)):
+                    # given properties or a properties file, when it exists, take precedence over the model's own discount
                     # factor (e.g. it may specify its own Cdiscount=X) -- constraint_bound always needs one,
                     # since there's no model-inferable default for a constraint's own threshold
-                    specification = PrismParser.parse_specification(properties_path, relative_error, use_exact=use_exact)
+                    specification = PrismParser.parse_specification(properties_path, relative_error, use_exact=use_exact, properties=properties)
                     # every Cassandra-derived model has a synthetic, zero-reward initial state (see
                     # DecPomdp.cpp) that silently eats one extra discount factor under Cdiscount -- correct
                     # for it on every discounted-reward property, reading the value from the formula itself
@@ -165,6 +164,9 @@ class Sketch:
         if filetype is None:
             reason = "" if prism_error is None else f"; as a PRISM file: {prism_error.__cause__ or prism_error}"
             raise paynt.utils.error_handling.InvalidInputError(f"cannot read the sketch {sketch_path} as a PRISM, UMB, DRN or Cassandra file{reason}")
+        if filetype in ["umb", "drn"]:
+            # not while trying the formats: a property that does not parse would read as a model in none of them
+            specification = PrismParser.parse_specification(properties_path, relative_error, use_exact=use_exact, properties=properties)
         assert specification is not None
         logger.info("sketch parsing OK")
 
@@ -178,6 +180,7 @@ class Sketch:
         make_rewards_action_based(explicit_model)
         logger.debug(f"constructed explicit model having {explicit_model.nr_states} states and {explicit_model.nr_choices} choices")
 
+        paynt.utils.error_handling.require_labels_and_reward_models(specification, explicit_model)
         specification.transform_until_to_eventually(explicit_model)
         paynt.utils.error_handling.require_certifiable_rewards(specification, explicit_model, certify)
         logger.info(f"found the following specification {specification}")

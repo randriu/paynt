@@ -22,7 +22,7 @@ def construct_property(prop: Any, relative_error: float, use_exact: bool = False
     rf = prop.get_raw_formula()
     paynt.utils.error_handling.require_conditional_reachability(rf)
     player_index = None
-    if not (rf.is_reward_operator_formula or rf.is_probability_operator_formula) and rf.is_game_formula:
+    if not (rf.is_reward_operator_formula or rf.is_probability_operator_formula) and getattr(rf, "is_game_formula", False):
         if use_exact:
             raise paynt.utils.error_handling.InvalidInputError("exact synthesis (--exact) is not supported for game properties")
 
@@ -30,7 +30,7 @@ def construct_property(prop: Any, relative_error: float, use_exact: bool = False
         game_rf = rf
         rf = rf.subformula
         prop = stormpy.logic.Property("", rf, set())
-    assert rf.has_bound != rf.has_optimality_type, "optimizing formula contains a bound or a comparison formula does not"
+    paynt.utils.error_handling.require_constraint_or_objective(rf)
     if rf.has_bound:
         prop = Property(prop, use_exact)
     else:
