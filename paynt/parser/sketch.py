@@ -180,6 +180,7 @@ class Sketch:
         make_rewards_action_based(explicit_model)
         logger.debug(f"constructed explicit model having {explicit_model.nr_states} states and {explicit_model.nr_choices} choices")
 
+        paynt.utils.error_handling.require_labels_and_reward_models(specification, explicit_model)
         specification.transform_until_to_eventually(explicit_model)
         paynt.utils.error_handling.require_certifiable_rewards(specification, explicit_model, certify)
         logger.info(f"found the following specification {specification}")

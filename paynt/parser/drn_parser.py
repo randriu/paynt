@@ -182,6 +182,7 @@ observations: {num_obs}
             f.write(desc)
         logger.info(f"Writing default discount property to {property_path} ...")
         with open(property_path, "w") as f:
-            f.write('R{"rew0"}max=? [F "target"]')
+            # the objective of the file above: its discount, its rewards to maximize, under the name the Cassandra parser gives them
+            f.write('R{"reward"}max=? [Cdiscount=0.95]')
         logger.info("Write OK, aborting ...")
         exit(0)

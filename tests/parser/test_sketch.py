@@ -14,6 +14,7 @@ import paynt.pomdp
 import paynt.pomdp.decpomdp
 import paynt.pomdp.posmg
 from paynt.parser.drn_parser import DrnParser
+from paynt.utils.error_handling import InvalidInputError, PayntError
 
 from paynt.examples import paynt_models_dir
 
@@ -140,9 +141,10 @@ def test_parsing_writes_nothing_next_to_the_sketch(tmp_path, monkeypatch, projec
 
 def test_a_umb_archive_loads_as_the_model_in_it(tmp_path):
     options = stormpy.BuilderOptions()
+    options.set_build_all_labels(True)
     options.set_build_choice_labels(True)
     options.set_build_state_valuations(True)
-    model = stormpy.build_model(stormpy.parse_prism_program(get_sketch_paths("tests/dt-maze")[0]), options=options)
+    model = stormpy.build_model(stormpy.parse_prism_program(get_sketch_paths("tests/dt-orchard")[0]), options=options)
     stormpy.io.export_to_umb(model, str(tmp_path / "model.umb"))
     (tmp_path / "sketch.props").write_text('Pmax=? [F "goal"]\n')
     factory, _task = sketch.Sketch.load_sketch(str(tmp_path / "model.umb"), str(tmp_path / "sketch.props"))
@@ -173,17 +175,38 @@ class TestProperties:
     @pytest.mark.parametrize("model", ["umb", "drn"])
     def test_a_property_that_does_not_parse_is_reported_for_a_model_file(self, tmp_path, model):
         """Not as a file of no known format."""
-        with pytest.raises(RuntimeError, match="Parsing error"):
+        with pytest.raises(InvalidInputError, match="Parsing error"):
             sketch.Sketch.load_sketch(model_file(tmp_path, model), None, properties='Pmax=? [F "goal"')
+
+    @pytest.mark.parametrize(
+        ("properties", "message"),
+        [
+            ('P=? [F "arrived"]', "neither a constraint with a bound"),
+            ('Pmax>=0.5 [F "arrived"]', "neither a constraint with a bound"),
+            ('LRAmax=? ["arrived"]', "a property is a probability"),
+            ('Pmax=? [F "nolabel"]', "uses the label nolabel, which the model does not have"),
+            ('R{"nope"}min=? [F "arrived"]', "uses the reward model nope, which the model does not have"),
+            ('Rmin=? [F "arrived"]', "names no reward model, but the model has several: energy, time"),
+        ],
+    )
+    def test_an_incorrect_property_is_reported(self, properties, message):
+        with pytest.raises(PayntError, match=message):
+            sketch.Sketch.load_sketch(get_sketch_paths("tests/time-energy")[0], None, properties=properties)
+
+    @pytest.mark.parametrize(("model", "properties"), [("umb", 'Pmax=? [F "nolabel"]'), ("drn", '<<0>> Pmax=? [F "nolabel"]')])
+    def test_a_label_that_a_model_file_does_not_have_is_reported(self, tmp_path, model, properties):
+        with pytest.raises(InvalidInputError, match="uses the label nolabel, which the model does not have"):
+            sketch.Sketch.load_sketch(model_file(tmp_path, model), None, properties=properties)
 
 
 def model_file(tmp_path, model):
-    """The model of dt-maze as a UMB archive, or the POSMG of posmg-mec-test, a DRN file."""
+    """The model of dt-orchard as a UMB archive, or the POSMG of posmg-mec-test, a DRN file."""
     if model == "drn":
         return get_sketch_paths("tests/posmg-mec-test")[0]
     options = stormpy.BuilderOptions()
+    options.set_build_all_labels(True)
     options.set_build_choice_labels(True)
     options.set_build_state_valuations(True)
-    built = stormpy.build_model(stormpy.parse_prism_program(get_sketch_paths("tests/dt-maze")[0]), options=options)
+    built = stormpy.build_model(stormpy.parse_prism_program(get_sketch_paths("tests/dt-orchard")[0]), options=options)
     stormpy.io.export_to_umb(built, str(tmp_path / "model.umb"))
     return str(tmp_path / "model.umb")

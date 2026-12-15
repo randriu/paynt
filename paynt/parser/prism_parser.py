@@ -48,6 +48,7 @@ class PrismParser:
         prism = prism.label_unlabelled_commands({})
 
         specification = PrismParser.parse_specification(properties_path, relative_error, prism, use_exact=use_exact, properties=properties)
+        paynt.utils.error_handling.require_labels_of_program(specification, prism)
 
         # construct the underlying model
         coloring = None
@@ -203,9 +204,10 @@ class PrismParser:
     @classmethod
     def parse_properties(cls, line: str, prism: Any = None) -> list[Any]:
         """The properties in a line, separated by ';' (none in an empty line or a comment)."""
-        if prism is not None:
-            return stormpy.parse_properties(line, prism)
-        return stormpy.parse_properties(line)
+        with paynt.utils.error_handling.storm_parse_error():
+            if prism is not None:
+                return stormpy.parse_properties(line, prism)
+            return stormpy.parse_properties(line)
 
     @classmethod
     def parse_specification(
