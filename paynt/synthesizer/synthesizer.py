@@ -157,9 +157,6 @@ class Synthesizer:
                 other = unexplored if other is None else best(other, unexplored)
         if found is None and other is None:
             return None
-        if found is not None and other is not None:
-            # the threshold of a negative optimum lies on the other side of it
-            other = best(other, found)
         if optimality.minimizing:
             return paynt.specification.bounds.Bounds(other, found)
         return paynt.specification.bounds.Bounds(found, other)
