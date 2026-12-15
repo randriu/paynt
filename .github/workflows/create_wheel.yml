@@ -162,7 +162,7 @@ jobs:
           p.write_text(s)
           PY
       - name: Build wheels
-        uses: pypa/cibuildwheel@v4.3.5
+        uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_PLATFORM: ${{ matrix.platform }}
           CIBW_ARCHS: ${{ matrix.archs }}
@@ -292,6 +292,12 @@ jobs:
           - {name: "XCode Latest, Intel",
              os: macos-intel,
              distro: "macos-15-intel",
+             xcode: "latest-stable"
+          }
+          # macOS 27 comes as the image of Xcode 27 (ARM only)
+          - {name: "macOS 27, Xcode 27, ARM",
+             os: macos-arm,
+             distro: "xcode-27",
              xcode: "latest-stable"
           }
     steps:

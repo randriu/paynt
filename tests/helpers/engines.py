@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 import paynt.parser.sketch
 import paynt.synthesizer.synthesizer
@@ -19,18 +20,20 @@ def close(a, b):
     return math.isclose(a, b, rel_tol=PRECISION, abs_tol=PRECISION)
 
 
-def refuses(engine, reference):
-    """Whether the engine does not support the specification: CEGIS (also in hybrid) a maximized reward or a conditional property, SMPMC several properties."""
+def refuses(engine, reference, exact=False):
+    """Whether the engine does not support the specification: CEGIS (also in hybrid) a maximized reward, a conditional property or exact mode, SMPMC several
+    properties."""
     method = engine.split(",")[0]
     if method in ("cegis", "hybrid"):
-        return any((prop.reward and prop.maximizing) or prop.conditional for prop in reference.properties)
+        return exact or any((prop.reward and prop.maximizing) or prop.conditional for prop in reference.properties)
     return method == "smpmc" and len(reference.properties) > 1
 
 
-def wrong_answer(reference, result, relative_error=0, sound=False):
+def wrong_answer(reference, result, relative_error=0, sound=False, exact=False):
     """What is wrong with the result, in a few words, or None if it is right.
 
-    In sound mode, no answer when designs are left undecided is right too, and the optimum may be missed then.
+    In sound mode, no answer when designs are left undecided is right too, and the optimum may be missed then. In exact mode, the value and the optimum must be
+    exact.
     """
     if sound and result.undecided and not result.success:
         return None
@@ -45,6 +48,11 @@ def wrong_answer(reference, result, relative_error=0, sound=False):
         return f"finds {design}, which is not admissible"
     if reference.optimum is None or (sound and result.undecided):
         return None
+    if exact:
+        value = Fraction(str(result.value))
+        if value != design.values[reference.objective]:
+            return f"reports {value} for {design}, whose value is {design.values[reference.objective]}"
+        return None if value == reference.optimum else f"finds {design} with {value}, the optimum is {reference.optimum}"
     value, optimum = float(design.values[reference.objective]), float(reference.optimum)
     maximizing = reference.properties[reference.objective].maximizing
     if sound:
@@ -63,32 +71,33 @@ def wrong_answer(reference, result, relative_error=0, sound=False):
     return None if good_enough else f"finds {design} with {value:.6g}, the optimum is {optimum:.6g}"
 
 
-def answer(engine, sketch_path, props_path, reference, relative_error=0, sound=False):
+def answer(engine, sketch_path, props_path, reference, relative_error=0, sound=False, exact=False):
     """None if the engine answers right or refuses as it should, else what it does wrong."""
     method, _, coloring = engine.partition(", ")
-    factory, task = paynt.parser.sketch.Sketch.load_sketch(sketch_path, props_path, relative_error=relative_error, sound=sound)
+    factory, task = paynt.parser.sketch.Sketch.load_sketch(sketch_path, props_path, relative_error=relative_error, sound=sound, use_exact=exact)
     colored_mdp = factory.build()
     if coloring == "general":
         colored_mdp = general_colored_mdp(colored_mdp)
     try:
         result = paynt.synthesizer.synthesizer.Synthesizer.for_method(colored_mdp, task, method).run()
     except Exception as error:
-        if isinstance(error, NotImplementedError) and refuses(engine, reference):
+        if isinstance(error, NotImplementedError) and refuses(engine, reference, exact):
             return None
         return f"raises {type(error).__name__}: {str(error).splitlines()[0]}"
-    if refuses(engine, reference):
+    if refuses(engine, reference, exact):
         return "does not refuse"
-    return wrong_answer(reference, result, relative_error, sound)
+    return wrong_answer(reference, result, relative_error, sound, exact)
 
 
-def wrong_answers(sketch_path, properties, directory, relative_error=0, sound=False):
+def wrong_answers(sketch_path, properties, directory, relative_error=0, sound=False, exact=False):
     """The engines that answer wrong, with what they do wrong.
 
     :param directory: where to write the properties file
     :param sound: run them in sound mode
+    :param exact: run them in exact mode
     """
     reference = Reference(sketch_path, properties)
     props_path = directory / "case.props"
     props_path.write_text("\n".join(properties) + "\n")
-    wrong = {engine: answer(engine, str(sketch_path), str(props_path), reference, relative_error, sound) for engine in ENGINES}
+    wrong = {engine: answer(engine, str(sketch_path), str(props_path), reference, relative_error, sound, exact) for engine in ENGINES}
     return {engine: problem for engine, problem in wrong.items() if problem is not None}

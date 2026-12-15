@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 
+import paynt.utils.numbers
 from paynt.specification.bounds import Bounds, Uncertainty
 from paynt.specification.property import Property, OptimalityProperty, Specification
 
@@ -21,6 +22,8 @@ class PropertyResult:
         """
         self.result = result
         bounds = bounds if bounds is not None else Bounds()
+        if prop.use_exact:
+            value = paynt.utils.numbers.exact_value(value)
         # only for a Cassandra-derived discounted-reward property, see Property.discount_correction_factor (a float factor, which an exact value would not take)
         if value is not None and prop.discount_factor_correction is not None:
             value = value * prop.discount_correction_factor
@@ -110,7 +113,13 @@ class SpecificationResult:
     optimality_result: Any = None
 
     def __str__(self) -> str:
-        return str(self.constraints_result) + " : " + str(self.optimality_result)
+        parts = []
+        if self.constraints_result is not None:
+            results = self.constraints_result.results
+            parts += [f"constraint {i + 1}: {'not checked' if result is None else result}" for i, result in enumerate(results)]
+        if self.optimality_result is not None:
+            parts.append(f"objective: {self.optimality_result}")
+        return ", ".join(parts)
 
     def accepting_dtmc(self, specification: Specification) -> tuple[bool | None, Any | None]:
         """Check whether the given specification is satisfied by this result's dtmc.

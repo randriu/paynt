@@ -131,7 +131,7 @@ class TestGenericEnginesRejectAGeneralColoring:
 
     def test_an_invalid_method_name_is_still_reported_as_such(self):
         colored_mdp, task = load_colored_mdp("tests/smpmc-tiny")
-        with pytest.raises(ValueError, match="invalid method name"):
+        with pytest.raises(ValueError, match="unknown method .nonsense."):
             paynt.synthesizer.synthesizer.Synthesizer.for_method(general_colored_mdp(colored_mdp), task, "nonsense")
 
     def test_scheduler_selection_is_a_backstop(self):

@@ -609,3 +609,15 @@ class TestSmgModelchecker:
         assert result[0]
         assert result[1]
         assert not result[2]
+
+    def test_long_run_average_reward_is_refused(self):
+        smg_file, _ = get_sketch_paths('smg/simple-game', props_name='circle-max.props')
+        program = stormpy.parse_prism_program(smg_file)
+        properties = stormpy.parse_properties('<<circle>> R{"rew"}max=? [LRA]', program)
+        model = stormpy.build_model(program, properties)
+        paynt.specification.property.Property.initialize()
+        with pytest.raises(RuntimeError, match="long-run average rewards of games are not supported"):
+            payntbind.synthesis.model_check_smg(model, properties[0].get_raw_formula(),
+                                                only_initial_states=False,
+                                                set_produce_schedulers=True,
+                                                env=paynt.specification.property.Property.environment)

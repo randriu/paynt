@@ -9,6 +9,7 @@ import paynt.parameter_space.parameter_space
 import paynt.specification.property
 import paynt.parser.jani
 import paynt.model.model_builder
+import paynt.utils.error_handling
 
 import os
 import re
@@ -216,7 +217,7 @@ class PrismParser:
         """
         if properties is None:
             if properties_path is None or not os.path.isfile(properties_path):
-                raise ValueError(f"the properties file {properties_path} does not exist")
+                raise paynt.utils.error_handling.InvalidInputError(f"the properties file {properties_path} does not exist")
             logger.info(f"loading properties from {properties_path} ...")
             with open(properties_path) as file:
                 properties = file.read()

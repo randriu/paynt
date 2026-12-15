@@ -7,8 +7,11 @@ import payntbind
 
 
 import os
+import tempfile
 
 import logging
+
+import paynt.utils.error_handling
 
 logger = logging.getLogger(__name__)
 
@@ -28,16 +31,19 @@ class DrnParser:
             type = DrnParser.decide_type_of_drn(sketch_path)
             if type == "POSMG":
                 if use_exact:
-                    raise ValueError("Exact synthesis is not supported for POSMG models")
-                pomdp_path = sketch_path + ".tmp"
-                state_player_indications = DrnParser.pomdp_from_posmg(sketch_path, pomdp_path)
-                pomdp = DrnParser.read_drn(pomdp_path)
+                    raise paynt.utils.error_handling.InvalidInputError("exact synthesis (--exact) is not supported for POSMG models")
+                # a file of this run only, so that runs on the same sketch do not overwrite each other's
+                with tempfile.TemporaryDirectory() as directory:
+                    pomdp_path = os.path.join(directory, os.path.basename(sketch_path))
+                    state_player_indications = DrnParser.pomdp_from_posmg(sketch_path, pomdp_path)
+                    pomdp = DrnParser.read_drn(pomdp_path)
                 explicit_model = payntbind.synthesis.posmg_from_pomdp(pomdp, state_player_indications)
-                os.remove(pomdp_path)
             else:
                 explicit_model = DrnParser.read_drn(sketch_path, use_exact)
+        except paynt.utils.error_handling.PayntError:
+            raise
         except Exception as e:
-            print(e)
+            logger.debug(e)
             raise ValueError("Failed to read sketch file in a .drn format") from e
         return explicit_model
 

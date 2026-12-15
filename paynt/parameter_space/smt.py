@@ -77,6 +77,8 @@ class SmtSolver:
         self.ctx = z3.Context()
         # SMT solver containing description of the unexplored design space
         self.solver = z3.Solver(ctx=self.ctx)
+        # a check is short: SIGINT waits for it (see paynt.utils.timer.Interrupt) instead of making it answer unknown
+        self.solver.set("ctrl_c", False)
 
         # for each parameter contains a corresponding solver variable
         self.solver_vars: list[Any]

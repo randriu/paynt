@@ -14,6 +14,7 @@ import z3
 
 import paynt.dt.decision_tree
 import paynt.utils.coloring_builder
+import paynt.utils.error_handling
 
 import logging
 
@@ -76,7 +77,7 @@ def decision_tree_coloring(
     if dont_care_defined:
         highest_unavailable = max((mask.bit_length() for mask in state_unavailable_mask), default=0) - 1
         if highest_unavailable > _MAX_UNAVAILABLE_ACTION_INDEX:
-            raise ValueError(
+            raise paynt.utils.error_handling.InvalidInputError(
                 f"the general coloring of decision trees keeps the actions unavailable at a state in one 64-bit word, which holds action indices up to "
                 f"{_MAX_UNAVAILABLE_ACTION_INDEX}, but action {action_labels[highest_unavailable]!r} (index {highest_unavailable} of {num_actions}) is "
                 "unavailable at some state: use --method ar for this model"

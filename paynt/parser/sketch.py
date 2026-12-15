@@ -83,15 +83,18 @@ class Sketch:
 
         # check path
         if not os.path.isfile(sketch_path):
-            raise ValueError(f"the sketch file {sketch_path} does not exist")
+            raise paynt.utils.error_handling.InvalidInputError(f"the sketch file {sketch_path} does not exist")
         logger.info(f"loading sketch from {sketch_path} ...")
 
         filetype = None
+        prism_error: SyntaxError | None = None
         if filetype is None:
             try:
                 logger.info("assuming sketch in UMB format...")
                 explicit_model = stormpy.build_model_from_umb(sketch_path)
                 filetype = "umb"
+            except paynt.utils.error_handling.PayntError:
+                raise
             except Exception as e:
                 logger.debug(f"not a UMB file: {e}")
         if filetype is None:
@@ -102,6 +105,7 @@ class Sketch:
                 )
                 filetype = "prism"
             except SyntaxError as e:
+                prism_error = e
                 logger.debug(f"not a PRISM file: {e}")
         if filetype is None:
             try:
@@ -117,9 +121,11 @@ class Sketch:
                         state_valuations = json.load(file)
                 if state_valuations is not None:
                     if use_exact:
-                        raise Exception("exact synthesis is not supported with state valuations")
+                        raise paynt.utils.error_handling.UnsupportedError("exact synthesis (--exact) is not supported with state valuations")
                     logger.info(f"found state valuations in {valuations_path}, adding to the model...")
                     explicit_model = payntbind.synthesis.addStateValuations(explicit_model, state_valuations)
+            except paynt.utils.error_handling.PayntError:
+                raise
             except Exception as e:
                 logger.debug(f"not a DRN file: {e}")
         if filetype is None:
@@ -145,7 +151,7 @@ class Sketch:
                             prop.discount_factor_correction = prop.extract_discount_factor_from_formula()
                 else:
                     optimality = paynt.specification.property.construct_discounted_reward_property(
-                        decpomdp_manager.reward_model_name, decpomdp_manager.reward_minimizing, decpomdp_manager.discount_factor
+                        decpomdp_manager.reward_model_name, decpomdp_manager.reward_minimizing, decpomdp_manager.discount_factor, relative_error
                     )
                     # same correction as above, but the discount value is already known here directly --
                     # no need to parse it back out of the formula this function just built.
@@ -155,7 +161,9 @@ class Sketch:
             except SyntaxError as e:
                 logger.debug(f"not a Cassandra file: {e}")
 
-        assert filetype is not None, "unknown format of input file"
+        if filetype is None:
+            reason = "" if prism_error is None else f"; as a PRISM file: {prism_error.__cause__ or prism_error}"
+            raise paynt.utils.error_handling.InvalidInputError(f"cannot read the sketch {sketch_path} as a PRISM, UMB, DRN or Cassandra file{reason}")
         if filetype in ["umb", "drn"]:
             # not while trying the formats: a property that does not parse would read as a model in none of them
             specification = PrismParser.parse_specification(properties_path, relative_error, use_exact=use_exact, properties=properties)
