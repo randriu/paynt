@@ -92,6 +92,8 @@ class Property:
 
     # model checking environment (method & precision)
     environment: stormpy.Environment | None = None
+    # environment of compute_expected_visits: Topological even with --sound, as the visits only steer splitting and need no soundness
+    environment_expected_visits: stormpy.Environment | None = None
     # --precision: model checking precision for MDPs (and conditional properties)
     model_checking_precision: float = 1e-4
     # --dtmc-precision: model checking precision for Markov chains, Storm's default
@@ -122,12 +124,15 @@ class Property:
     def set_dtmc_precision(cls, precision: float) -> None:
         """The precision of the linear equation solvers, which solve Markov chains."""
         cls.dtmc_precision = precision
-        assert cls.environment is not None, "Property.initialize must be called before setting precision"
+        assert cls.environment is not None and cls.environment_expected_visits is not None, "Property.initialize must be called before setting precision"
         payntbind.synthesis.set_linear_equation_solver_precision(cls.environment.solver(), stormpy.Rational(precision))
+        payntbind.synthesis.set_linear_equation_solver_precision(cls.environment_expected_visits.solver(), stormpy.Rational(precision))
 
     @classmethod
     def initialize(cls, use_exact: bool = False) -> None:
         cls.environment = stormpy.Environment()
+        cls.environment_expected_visits = stormpy.Environment()
+        cls.environment_expected_visits.solver().set_linear_equation_solver_type(stormpy.environments.EquationSolverType.TOPOLOGICAL)
         cls.set_model_checking_precision(cls.model_checking_precision)
         cls.set_dtmc_precision(cls.dtmc_precision)
         cls.environment.solver().min_max().maximal_number_of_iterations = cls.max_minmax_iterations
@@ -199,7 +204,7 @@ class Property:
 
     @classmethod
     def compute_expected_visits(cls, model: Any) -> list[float]:
-        result = stormpy.analysis.compute_expected_number_of_visits(model, environment=cls.environment)
+        result = stormpy.analysis.compute_expected_number_of_visits(model, environment=cls.environment_expected_visits)
         return list(result.get_value_vector())
 
     @classmethod
