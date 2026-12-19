@@ -25,9 +25,9 @@ MODEL_TYPES = {stormpy.io.JaniModelType.DTMC: "DTMC", stormpy.io.JaniModelType.M
 class JaniParser:
     """A JANI sketch: a JANI model whose undefined constants are the holes.
 
-    The options of a hole are the values of its constant's type: every integer from the lower to the upper bound of a bounded integer, or both truth values
-    of a Boolean. The model may use the JANI functions extension. The properties of the JANI file are not read: as for a PRISM sketch, the specification
-    is the properties file or text, over the variables of the model.
+    The options of a hole are the values of its constant's type: every integer from the lower to the upper bound of a bounded integer, or both truth values of a
+    Boolean. The model may use the JANI functions extension. The properties of the JANI file are not read: as for a PRISM sketch, the specification is the
+    properties file or text, over the variables of the model.
     """
 
     @classmethod
@@ -36,8 +36,7 @@ class JaniParser:
     ) -> tuple[str, Any, paynt.specification.property.Specification, paynt.parameter_space.parameter_space.ParameterSpace | None, Any, Any]:
         """(model type, underlying MDP, specification, parameter space, coloring, unfolder) of the JANI sketch; the last three are None without holes.
 
-        Raises SyntaxError if the file is not JANI, and InvalidInputError if an undefined constant has no finite type or the model is neither a DTMC nor an
-        MDP.
+        Raises SyntaxError if the file is not JANI, and InvalidInputError if an undefined constant has no finite type or the model is neither a DTMC nor an MDP.
         """
         try:
             with open(sketch_path) as file:
