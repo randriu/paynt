@@ -73,7 +73,7 @@ PAYNT can be executed using the command in the following form:
 python3 -m paynt PROJECT [OPTIONS]
 ```
 where ``PROJECT`` is the path to the benchmark folder and the most important options are:
-- ``--sketch SKETCH``: the file in the ``PROJECT`` folder containing the template description or a POMDP program [default: ``sketch.templ``]
+- ``--sketch SKETCH``: the file in the ``PROJECT`` folder containing the template description, a JANI model with holes (see [Sketches in JANI](#sketches-in-jani)) or a POMDP program [default: ``sketch.templ``]
 - ``--props PROPS``: the file in the ``PROJECT`` folder containing synthesis specification [default: ``sketch.props``]
 - ``--prop PROP``: the specification itself instead of a file, several properties separated by ``;``, e.g. ``--prop 'P>=0.9 [F "goal"]; Rmin=? [F "goal"]'``
 - ``--method [ar|smpmc|cegis|hybrid]``: the synthesis method  [default: ``ar``]
@@ -312,6 +312,20 @@ R{"power"}min{0.05}=? [ F "finished" ]
 For the given sketch and specification, PAYNT effectively explores the design space and finds a hole assignment inducing a program that satisfies the specification, provided that such assignment exists.
 Otherwise, it reports that such design does not exist.
 If the specification also includes an optimizing criterion, PAYNT will find hole assignments that satisfies constraints in the specification __and__ has an optimal behaviour.
+
+### Sketches in JANI
+
+A sketch may also be a [JANI](https://jani-spec.org) model of a DTMC or an MDP.
+Its undefined constants are the holes: a bounded integer has every value from its lower to its upper bound as options, and a Boolean both truth values.
+For example, the constant declared as
+
+```
+{"name": "QMAX", "type": {"kind": "bounded", "base": "int", "lower-bound": 1, "upper-bound": 10}}
+```
+
+is the hole `hole int QMAX in {1..10};`. A constant of any other type, or without bounds, is rejected.
+The model may use the functions extension.
+The properties of the JANI file are not read: as for a PRISM sketch, the specification is given by `--props` or `--prop`, over the variables of the model.
 
 ### Interpretation of the synthesis results
 

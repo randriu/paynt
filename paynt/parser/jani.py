@@ -45,35 +45,18 @@ class JaniUnfolder:
 
     def __init__(
         self,
-        prism: Any,
+        jani: Any,
         parameter_expressions: list[list[Any]],
         specification: paynt.specification.property.Specification,
         parameter_space: paynt.parameter_space.parameter_space.ParameterSpace,
         use_exact: bool = False,
     ):
-
-        logger.debug("constructing JANI program...")
-
-        # pack properties and translate Prism to Jani
-        properties_old = specification.all_properties()
-        stormpy_properties = [p.property for p in properties_old]
-        jani, properties = prism.to_jani(stormpy_properties)
+        """:param jani: the JANI model of the sketch, with one undefined constant per hole, in the order of parameter_space
+        :param specification: the properties, over the variables and labels of jani"""
         paynt.utils.error_handling.require_no_holes_in_state_values(
             jani, [parameter_space.parameter_name(index) for index in range(parameter_space.num_parameters)]
         )
-
-        # upon translation, some properties may change their atoms, so we need to re-wrap all properties
-        properties_unpacked = []
-        for index, prop_old in enumerate(properties_old):
-            prop_new = properties[index]
-            if type(prop_old) is paynt.specification.property.Property:
-                p = paynt.specification.property.Property(prop_new, use_exact)
-            else:
-                assert isinstance(prop_old, paynt.specification.property.OptimalityProperty)
-                epsilon = prop_old.epsilon
-                p = paynt.specification.property.OptimalityProperty(prop_new, epsilon, use_exact)
-            properties_unpacked.append(p)
-        self.specification = paynt.specification.property.Specification(properties_unpacked)
+        self.specification = specification
         self.jani_unfolded, edge_to_parameter_options = JaniUnfolder.unfold_jani(jani, parameter_space, parameter_expressions)
 
         logger.debug("constructing the underlying model...")
@@ -105,6 +88,37 @@ class JaniUnfolder:
         self.underlying_mdp = underlying_mdp
         self.choice_to_parameter_options = choice_to_parameter_options
         return
+
+    @classmethod
+    def from_prism(
+        cls,
+        prism: Any,
+        parameter_expressions: list[list[Any]],
+        specification: paynt.specification.property.Specification,
+        parameter_space: paynt.parameter_space.parameter_space.ParameterSpace,
+        use_exact: bool = False,
+    ) -> JaniUnfolder:
+        """The unfolder of a PRISM sketch, translated to JANI together with its properties."""
+        logger.debug("constructing JANI program...")
+
+        # pack properties and translate Prism to Jani
+        properties_old = specification.all_properties()
+        stormpy_properties = [p.property for p in properties_old]
+        jani, properties = prism.to_jani(stormpy_properties)
+
+        # upon translation, some properties may change their atoms, so we need to re-wrap all properties
+        properties_unpacked = []
+        for index, prop_old in enumerate(properties_old):
+            prop_new = properties[index]
+            if type(prop_old) is paynt.specification.property.Property:
+                p = paynt.specification.property.Property(prop_new, use_exact)
+            else:
+                assert isinstance(prop_old, paynt.specification.property.OptimalityProperty)
+                epsilon = prop_old.epsilon
+                p = paynt.specification.property.OptimalityProperty(prop_new, epsilon, use_exact)
+            properties_unpacked.append(p)
+        specification = paynt.specification.property.Specification(properties_unpacked)
+        return cls(jani, parameter_expressions, specification, parameter_space, use_exact)
 
     @staticmethod
     def unfold_jani(
