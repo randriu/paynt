@@ -40,6 +40,12 @@ class TestSoundMode:
         assert solver.force_soundness
         assert solver.get_linear_equation_solver_type() == stormpy.environments.EquationSolverType.EIGEN
 
+    def test_sound_leaves_expected_visits_to_the_topological_solver(self, monkeypatch):
+        self._solver(monkeypatch, sound=True)
+        solver = paynt.specification.property.Property.environment_expected_visits.solver()
+        assert not solver.force_soundness
+        assert solver.get_linear_equation_solver_type() == stormpy.environments.EquationSolverType.TOPOLOGICAL
+
     def test_load_sketch_sets_sound(self, monkeypatch):
         import paynt.parser.sketch
         from tests.helpers.models import get_sketch_paths
