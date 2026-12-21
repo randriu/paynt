@@ -109,17 +109,21 @@ class ColoredMdp:
             mdp.deciding_states = reached
         return mdp, choices
 
-    def build_assignment(self, parameter_space: paynt.parameter_space.parameter_space.ParameterSpace) -> paynt.model.model.SubMdp:
+    def build_assignment(self, parameter_space: paynt.parameter_space.parameter_space.ParameterSpace, within: Any = None) -> paynt.model.model.SubMdp:
         """Compute the induced model C[theta] for a full parameter assignment: a DTMC if theta leaves one choice in every state, else an MDP.
 
         An MDP results from an incomplete coloring, and always for "family"/"pomdp_family", where fixing the environment does not also fix the agent's policy.
         The remaining choices are then resolved by model checking, in the direction of the property (existentially). That is sound for a single property only,
         see Mdp.check_specification; robust synthesis rejects it, as its policy is a set of parameters chosen before the environment.
 
+        :param within: optional, the selected choices of a node that holds theta (see build), to select its choices from
         :raises paynt.utils.error_handling.DeadlockedDesigns: if theta leaves a state it reaches without a choice
         """
         assert parameter_space.size == 1, "expecting parameter space of size 1"
-        choices = self.coloring.selectCompatibleChoices(parameter_space.native)
+        if within is None:
+            choices = self.coloring.selectCompatibleChoices(parameter_space.native)
+        else:
+            choices = self.coloring.selectCompatibleChoices(parameter_space.native, within)
         with paynt.utils.error_handling.raise_deadlocked_design(self, choices, parameter_space):
             model, state_map, choice_map = paynt.model.model.SubmodelBuilder.restrict(self.underlying_mdp, choices, self.subsystem_builder_options)
         if self.feature_kind in ("family", "pomdp_family") or model.nr_choices != model.nr_states:

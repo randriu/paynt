@@ -2,16 +2,60 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 from fractions import Fraction
 
 import paynt.parser.sketch
 import paynt.synthesizer.synthesizer
+import paynt.synthesizer.synthesizer_ar
 
 from tests.helpers.models import general_colored_mdp
 from tests.helpers.reference import Reference
 
-ENGINES = ["onebyone", "ar", "cegis", "hybrid", "smpmc", "onebyone, general", "cegis, general", "smpmc, general"]
+ENGINES = [
+    "onebyone",
+    "ar",
+    "cegis",
+    "hybrid",
+    "smpmc",
+    "onebyone, general",
+    "cegis, general",
+    "smpmc, general",
+    "ar, plain",
+    "ar, heuristics",
+    "ar, best-first",
+    "ar, estimate",
+    "ar, eager",
+    "ar, binary",
+    "ar, balanced",
+    "hybrid, plain",
+    "hybrid, heuristics",
+]
+# AR with every search heuristic off (see SynthesizerAR)
+PLAIN = {
+    "harmonization": False,
+    "harmonization_backoff": 0,
+    "order_children": False,
+    "lazy_pruning": False,
+    "search": "dfs",
+    "plunge": 0.0,
+    "best_first_key": "bound",
+    "eager_evaluation": False,
+    "binary_split": None,
+}
+# the search heuristics of AR, each an engine of its own; "ar" alone runs the defaults
+SEARCHES = {
+    "plain": PLAIN,
+    "heuristics": PLAIN | {"harmonization": True, "order_children": True, "lazy_pruning": True},
+    "best-first": PLAIN
+    | {"harmonization": True, "harmonization_backoff": 4, "order_children": True, "lazy_pruning": True, "search": "best-first", "plunge": 0.5},
+    "estimate": PLAIN | {"harmonization": True, "lazy_pruning": True, "search": "best-first", "plunge": 1.0, "best_first_key": "estimate"},
+    "eager": PLAIN | {"harmonization": True, "lazy_pruning": True, "search": "best-first", "eager_evaluation": True, "best_first_key": "estimate"},
+    "binary": PLAIN
+    | {"harmonization": True, "lazy_pruning": True, "search": "best-first", "plunge": 1.0, "eager_evaluation": True, "binary_split": "one-vs-rest"},
+    "balanced": PLAIN | {"harmonization": True, "order_children": True, "lazy_pruning": True, "binary_split": "balanced"},
+}
 # the default model checking precision
 PRECISION = 1e-4
 
@@ -71,15 +115,28 @@ def wrong_answer(reference, result, relative_error=0, sound=False, exact=False):
     return None if good_enough else f"finds {design} with {value:.6g}, the optimum is {optimum:.6g}"
 
 
+@contextlib.contextmanager
+def search(settings):
+    saved = {name: getattr(paynt.synthesizer.synthesizer_ar.SynthesizerAR, name) for name in settings}
+    for name, value in settings.items():
+        setattr(paynt.synthesizer.synthesizer_ar.SynthesizerAR, name, value)
+    try:
+        yield
+    finally:
+        for name, value in saved.items():
+            setattr(paynt.synthesizer.synthesizer_ar.SynthesizerAR, name, value)
+
+
 def answer(engine, sketch_path, props_path, reference, relative_error=0, sound=False, exact=False):
     """None if the engine answers right or refuses as it should, else what it does wrong."""
-    method, _, coloring = engine.partition(", ")
+    method, _, variant = engine.partition(", ")
     factory, task = paynt.parser.sketch.Sketch.load_sketch(sketch_path, props_path, relative_error=relative_error, sound=sound, use_exact=exact)
     colored_mdp = factory.build()
-    if coloring == "general":
+    if variant == "general":
         colored_mdp = general_colored_mdp(colored_mdp)
     try:
-        result = paynt.synthesizer.synthesizer.Synthesizer.for_method(colored_mdp, task, method).run()
+        with search(SEARCHES.get(variant, {})):
+            result = paynt.synthesizer.synthesizer.Synthesizer.for_method(colored_mdp, task, method).run()
     except Exception as error:
         if isinstance(error, NotImplementedError) and refuses(engine, reference, exact):
             return None

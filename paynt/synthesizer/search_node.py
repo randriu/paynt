@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import heapq
+import itertools
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -36,6 +39,10 @@ class SearchNode:
 
     def __init__(self, parameter_space: paynt.parameter_space.parameter_space.ParameterSpace, parent_info: ParentInfo | None = None):
         self.parameter_space = parameter_space
+        # the space at the root of the search and the options this node restricts it to, from which unpark rebuilds the space: (the parent's restrictions,
+        # parameter, options), shared with the parent so that a node costs the same at any depth
+        self.root_space = parameter_space
+        self.restrictions: tuple[Any, int, list[int]] | None = None
         self.parent_info = parent_info
         if parent_info is None:
             self.refinement_depth = 0
@@ -56,6 +63,12 @@ class SearchNode:
         self.analysis_result: paynt.specification.property_result.MdpSpecificationResult | None = None
         # lazily populated by SearchNode.encode, CEGIS/Hybrid only
         self.encoding: paynt.parameter_space.smt.ParameterSpaceEncoding | None = None
+        # AR's best-first search by estimate (see SynthesizerAR.estimate_children): the estimate of the value of the node's best design, signed so that higher
+        # is better, and what its check tells about the parameter split last: (the parameter, the share of its weight the node lost, the parent's best case)
+        self.estimate: float | None = None
+        self.split_loss: tuple[int, float, float] | None = None
+        # AR's eager evaluation: the children of a node checked and split, which wait with it until it is explored
+        self.children: list[SearchNode] | None = None
 
     def collect_parent_info(self) -> ParentInfo:
         """Snapshot this node's state for handoff to the children it is about to be split into."""
@@ -91,8 +104,123 @@ class SearchNode:
         children are produced automatically), carrying this node's snapshotted state via ParentInfo."""
         parent_info = self.collect_parent_info()
         parameter_subspaces = self.parameter_space.split(splitter, suboptions)
-        return [type(self)(parameter_subspace, parent_info) for parameter_subspace in parameter_subspaces]
+        children = [type(self)(parameter_subspace, parent_info) for parameter_subspace in parameter_subspaces]
+        for child, options in zip(children, suboptions, strict=True):
+            child.root_space = self.root_space
+            child.restrictions = (self.restrictions, splitter, options)
+        return children
+
+    def park(self) -> None:
+        """Drop the parameter space while the node waits to be explored: it holds every parameter, and a best-first search keeps many nodes open."""
+        del self.parameter_space
+
+    def unpark(self) -> None:
+        """Rebuild the parameter space that park dropped."""
+        if not hasattr(self, "parameter_space"):
+            space = self.root_space.copy()
+            restricted = set()
+            restrictions = self.restrictions
+            while restrictions is not None:
+                restrictions, parameter, options = restrictions
+                # the last restriction of a parameter is the narrowest
+                if parameter not in restricted:
+                    restricted.add(parameter)
+                    space.parameter_set_options(parameter, options)
+            self.parameter_space = space
+
+    def drop_hint(self) -> None:
+        """Drop the choices the parent selected, a hint as large as the quotient (see ColoredMdp.build), and the node's own, which its children wait with."""
+        if self.parent_info is not None:
+            self.parent_info.selected_choices = None
+        if self.children:
+            # one snapshot for all of them (see split)
+            assert self.children[0].parent_info is not None
+            self.children[0].parent_info.selected_choices = None
 
     def encode(self, smt_solver: paynt.parameter_space.smt.SmtSolver) -> None:
         if self.encoding is None:
             self.encoding = paynt.parameter_space.smt.ParameterSpaceEncoding(smt_solver, self.parameter_space)
+
+
+class DepthFirst:
+    """The open nodes of a search, the last one pushed first."""
+
+    def __init__(self) -> None:
+        self.nodes: list[SearchNode] = []
+        self.max_size = 0
+
+    def push(self, nodes: list[SearchNode]) -> None:
+        self.nodes.extend(nodes)
+        self.max_size = max(self.max_size, len(self.nodes))
+
+    def pop(self) -> SearchNode:
+        return self.nodes.pop()
+
+    def __len__(self) -> int:
+        return len(self.nodes)
+
+    def open_nodes(self) -> list[SearchNode]:
+        return list(self.nodes)
+
+
+class BestFirst:
+    """The open nodes of a search, the most promising first, plunging into the children of the nodes split last while they are nearly as promising.
+
+    :param promise: how promising a node is, higher is better (inf if unknown, so it is not put off)
+    :param tolerance: given the best promise of an open node, how much less a child may promise to be explored before it (0: never plunge, inf: always)
+    :param max_open: with this many open nodes, always plunge, which keeps the number from growing much further
+    """
+
+    def __init__(self, promise: Callable[[SearchNode], float], tolerance: Callable[[float], float], max_open: int = 100000) -> None:
+        self.promise = promise
+        self.tolerance = tolerance
+        self.max_open = max_open
+        # [-promise, -order of push, node]: the most promising first, the last pushed among equals; node is None once it is taken while plunging, so that the
+        # heap does not keep it (and the model it is checked on) after it is explored
+        self.heap: list[list[Any]] = []
+        self.counter = itertools.count()
+        # the entries of the children pushed last that are still open, explored last first while plunging
+        self.dive: list[list[Any]] = []
+        self.size = 0
+        self.max_size = 0
+
+    def push(self, nodes: list[SearchNode]) -> None:
+        for entry in self.dive:
+            # children of an earlier split may wait long
+            entry[2].drop_hint()
+        self.dive = []
+        for node in nodes:
+            entry = [-self.promise(node), -next(self.counter), node]
+            node.park()
+            heapq.heappush(self.heap, entry)
+            self.dive.append(entry)
+        self.size += len(nodes)
+        self.max_size = max(self.max_size, self.size)
+
+    def best(self) -> list[Any]:
+        while self.heap[0][2] is None:
+            heapq.heappop(self.heap)
+        return self.heap[0]
+
+    def pop(self) -> SearchNode:
+        best = self.best()
+        self.size -= 1
+        if self.dive:
+            entry = self.dive[-1]
+            if entry is not best and (self.size >= self.max_open or -entry[0] >= -best[0] - self.tolerance(-best[0])):
+                self.dive.pop()
+                node = entry[2]
+                entry[2] = None
+                node.unpark()
+                return node
+        heapq.heappop(self.heap)
+        self.dive = [entry for entry in self.dive if entry is not best]
+        node = best[2]
+        node.unpark()
+        return node
+
+    def __len__(self) -> int:
+        return self.size
+
+    def open_nodes(self) -> list[SearchNode]:
+        return [entry[2] for entry in self.heap if entry[2] is not None]

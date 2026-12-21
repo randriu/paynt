@@ -25,6 +25,11 @@ class SynthesizerARDt(paynt.synthesizer.synthesizer_ar.SynthesizerAR):
     """
 
     search_node_type = DtSearchNode
+    # the heuristics of base AR are not for decision trees: DT has its own harmonization
+    harmonization = False
+    order_children = False
+    lazy_pruning = False
+    search = "dfs"
 
     def __init__(self, colored_mdp, task):
         super().__init__(colored_mdp, task)

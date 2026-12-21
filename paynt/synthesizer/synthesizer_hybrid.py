@@ -93,6 +93,7 @@ class SynthesizerHybrid(paynt.synthesizer.synthesizer_ar.SynthesizerAR, paynt.sy
         return "hybrid"
 
     def synthesize_one(self, node: paynt.synthesizer.search_node.SearchNode) -> paynt.parameter_space.parameter_space.ParameterSpace | None:
+        # depth first whatever self.search says: the scopes of the SMT solver follow the refinement depth of the node explored (see SmtSolver.level)
 
         self.conflict_generator.initialize()
         # self.constraint is deliberately not passed on: Hybrid does not support custom constraints yet
@@ -111,6 +112,11 @@ class SynthesizerHybrid(paynt.synthesizer.synthesizer_ar.SynthesizerAR, paynt.sy
 
             # choose parameter space
             node = nodes.pop(-1)
+            if self.lazy_pruning and self.cannot_improve(node):
+                self.search_counters["pruned by an inherited bound"] += 1
+                self.explore(node.parameter_space)
+                self.stage_control.prune_ar(node.parameter_space.size)
+                continue
 
             # reset SMT solver level
             smt_solver.level(node.refinement_depth)

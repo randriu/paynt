@@ -187,7 +187,8 @@ class Statistic:
 
         time_elapsed = int(self.synthesis_timer.read())
         ret_str += f", elapsed {time_elapsed} s"
-        time_estimate = int(time_estimate)
+        # a subnormal explored fraction (families of > 10^308 designs) overflows the division
+        time_estimate = int(min(time_estimate, 1e308))
         ret_str += f", estimated {time_estimate} s"
         time_estimate_hours = math.floor(time_estimate / 3600)
         time_estimate_days = math.floor(time_estimate_hours / 24)

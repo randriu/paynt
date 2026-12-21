@@ -157,6 +157,9 @@ class MdpPropertyResult:
     secondary: Any = None
     sat: bool | None = None
     primary_selection: list[list[int]] | None = None
+    # AR's heuristics, computed once from the best case (see paynt.synthesizer.synthesizer_ar.expected_visits and option_weights)
+    expected_visits: list[float] | None = None
+    option_weights: dict[int, dict[int, tuple[float, int]]] | None = None
 
     @property
     def minimizing(self) -> bool:
