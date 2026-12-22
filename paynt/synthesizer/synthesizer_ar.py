@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import collections
+from collections.abc import Callable
 import math
 import time
 from typing import Any
@@ -199,6 +200,7 @@ def split_parameter_space(
     node: paynt.synthesizer.search_node.SearchNode,
     order_children: bool = False,
     binary: str | None = None,
+    score_factor: Callable[[int], float] | None = None,
 ) -> list[paynt.synthesizer.search_node.SearchNode]:
     """AR splitting step: pick a parameter to split node's parameter_space on and split its options into subspaces, wrapped as child search nodes.
 
@@ -208,6 +210,7 @@ def split_parameter_space(
     :param order_children: whether the child with the option the schedulers use most (see option_weights) comes last, to be explored first
     :param binary: None to split the options the schedulers use one per child (and the others into one more), else always into two children, how is in
         binary_suboptions
+    :param score_factor: what the score of each parameter is multiplied by when the parameter to split on is chosen by the scores
     """
     mdp = node.mdp
     assert mdp is not None
@@ -221,12 +224,16 @@ def split_parameter_space(
     disagreements = paynt.utils.scoring.compute_incompatibility_levels([result.primary_selection for result in candidates])
 
     used_options: list[int]
+    # the parameter split on and its score, if chosen by the scores
+    prediction: tuple[int, float] | None = None
     if disagreements:
         splitter = paynt.utils.scoring.parameters_with_max_incompatibility(disagreements)[0]
         used_options = disagreements[splitter]
     elif scores := scheduler_scores_combined(colored_mdp, task, mdp, results):
         # (ii) v(h) aggregated across every still-relevant property
-        splitter = paynt.utils.scoring.parameters_with_max_score(scores)[0]
+        adjusted = {parameter: score * score_factor(parameter) for parameter, score in scores.items()} if score_factor is not None else scores
+        splitter = paynt.utils.scoring.parameters_with_max_score(adjusted)[0]
+        prediction = (splitter, scores[splitter])
         # order-preserving union across contributing properties -- NOT sorted(set(...)): suboptions_enumerate
         # builds one singleton bucket per entry in the given order, so reordering would silently change DFS
         # exploration order for multi-constraint specs and, more importantly, must reproduce
@@ -246,22 +253,25 @@ def split_parameter_space(
 
     if len(used_options) > 1 and binary is not None:
         weights = summed_option_weights(colored_mdp, task, mdp, results, splitter)
-        return node.split(splitter, binary_suboptions(node.parameter_space.parameter_options(splitter), used_options, weights, binary))
-    if len(used_options) > 1:
-        core_suboptions, other_suboptions = node.parameter_space.suboptions_enumerate(splitter, used_options)
+        suboptions = binary_suboptions(node.parameter_space.parameter_options(splitter), used_options, weights, binary)
     else:
-        assert node.parameter_space.parameter_num_options(splitter) > 1
-        core_suboptions = node.parameter_space.suboptions_half(splitter)
-        other_suboptions = []
-
-    if len(other_suboptions) == 0:
-        suboptions = core_suboptions
-    else:
-        suboptions = [other_suboptions] + core_suboptions  # DFS solves core first
+        if len(used_options) > 1:
+            core_suboptions, other_suboptions = node.parameter_space.suboptions_enumerate(splitter, used_options)
+        else:
+            assert node.parameter_space.parameter_num_options(splitter) > 1
+            core_suboptions = node.parameter_space.suboptions_half(splitter)
+            other_suboptions = []
+        if len(other_suboptions) == 0:
+            suboptions = core_suboptions
+        else:
+            suboptions = [other_suboptions] + core_suboptions  # DFS solves core first
 
     # construct corresponding child search nodes (SearchNode.split snapshots node's ParentInfo-relevant
     # state and hands it to each freshly-split child, same as add_parent_info used to do manually here)
-    return node.split(splitter, suboptions)
+    children = node.split(splitter, suboptions)
+    for child in children:
+        child.split_prediction = prediction
+    return children
 
 
 class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
@@ -287,6 +297,9 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
     # with an objective, split a node into two children rather than one per option the scheduler uses: None, "one-vs-rest", "unused-with-heaviest" or
     # "balanced" (see binary_suboptions); without one, always one per option
     binary_split: str | None = "unused-with-heaviest"
+    # with an objective, scale the score of each parameter by how much its splits lowered the best case so far, per unit of their score, against all splits
+    # (see split_score_factor)
+    learned_splitter = True
 
     def __init__(self, colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask):
         super().__init__(colored_mdp, task)
@@ -296,6 +309,9 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         # lost (see learn_pseudocost)
         self.pseudocosts: dict[int | None, tuple[float, int]] = {}
         self.estimate_time = 0.0
+        # learned_splitter: per parameter (None: all of them), the sums of the drops of the best case its splits caused and of the scores they were chosen by,
+        # and how many
+        self.split_drops: dict[int | None, tuple[float, float, int]] = {}
         # harmonization_backoff: the nodes between two rounded designs, and those left until the next one
         self.harmonization_interval = 1
         self.harmonization_countdown = 0
@@ -697,6 +713,39 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             self.pseudocosts[key] = (total + drop, count + 1)
         self.search_counters["pseudocost samples"] += 1
 
+    def split_score_factor(self, parameter: int) -> float:
+        """learned_splitter: the drop of the best case per unit of score of the splits of parameter, against that of all splits; 1 until it has 4."""
+        drops, scores, count = self.split_drops.get(parameter, (0.0, 0.0, 0))
+        all_drops, all_scores, _ = self.split_drops.get(None, (0.0, 0.0, 0))
+        if count < 4 or drops <= 0 or scores <= 0 or all_drops <= 0:
+            return 1.0
+        return (drops / scores) / (all_drops / all_scores)
+
+    def learn_split(self, node: paynt.synthesizer.search_node.SearchNode) -> None:
+        """learned_splitter: learn from the best case of a node just checked how much the split that made it lowered the best case."""
+        prediction, node.split_prediction = node.split_prediction, None
+        optimality = self.task.specification.optimality
+        if prediction is None or optimality is None or node.parent_info is None or node.analysis_result is None:
+            return
+        parameter, score = prediction
+        parent_bound = node.parent_info.objective_bound
+        result = node.analysis_result.optimality_result
+        if score <= 0 or parent_bound is None or optimality.best_case_is_unknown(parent_bound):
+            return
+        if not isinstance(result, paynt.specification.property_result.MdpOptimalityResult) or result.primary is None:
+            return
+        best_case = result.primary.optimistic_value
+        if best_case is None or optimality.best_case_is_unknown(best_case):
+            return
+        drop = max(self.signed(parent_bound) - self.signed(best_case), 0.0)
+        # an infinite best case (e.g. every design of the child has an infinite reward) gives no rate to learn from
+        if not math.isfinite(drop):
+            return
+        for key in (parameter, None):
+            drops, scores, count = self.split_drops.get(key, (0.0, 0.0, 0))
+            self.split_drops[key] = (drops + drop, scores + score, count + 1)
+        self.search_counters["split drop samples"] += 1
+
     def objective_tolerance(self, best: float) -> float:
         optimality = self.task.specification.optimality
         assert optimality is not None
@@ -735,6 +784,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
                 self.verify_parameter_space(node)
                 self.update_optimum(node)
                 self.learn_pseudocost(node)
+                self.learn_split(node)
                 if not self.task.specification.has_optimality and self.best_assignment is not None:
                     break
                 # break
@@ -771,6 +821,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
                 self.verify_parameter_space(node)
                 self.update_optimum(node)
                 self.learn_pseudocost(node)
+                self.learn_split(node)
                 assert node.analysis_result is not None
                 if node.analysis_result.can_improve is False:
                     self.explore(node.parameter_space)
@@ -808,7 +859,10 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
     def split_undecided_space(self, node: paynt.synthesizer.search_node.SearchNode) -> list[paynt.synthesizer.search_node.SearchNode]:
         """Overridable hook: the default just delegates to the shared split_parameter_space free function."""
         objective = self.task.specification.optimality is not None
-        children = split_parameter_space(self.colored_mdp, self.task, node, self.order_children and not objective, self.binary_split if objective else None)
+        score_factor = self.split_score_factor if self.learned_splitter and objective else None
+        children = split_parameter_space(
+            self.colored_mdp, self.task, node, self.order_children and not objective, self.binary_split if objective else None, score_factor
+        )
         self.search_counters["splits"] += 1
         self.search_counters["split children"] += len(children)
         return children

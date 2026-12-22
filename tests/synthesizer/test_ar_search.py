@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 import paynt.parameter_space.parameter_space
+import paynt.specification.property_result
 import paynt.synthesizer.search_node as search_node
 import paynt.synthesizer.synthesizer
 import paynt.synthesizer.synthesizer_ar
@@ -30,6 +31,7 @@ SEARCHES = {
         "eager binary": {"search": "best-first", "plunge": 1.0, "eager_evaluation": True, "binary_split": "one-vs-rest", "harmonization": True},
         "eager unused-with-heaviest": {"search": "best-first", "plunge": 1.0, "eager_evaluation": True, "binary_split": "unused-with-heaviest"},
         "eager balanced": {"search": "best-first", "eager_evaluation": True, "binary_split": "balanced", "lazy_pruning": True},
+        "learned": {"search": "best-first", "plunge": 1.0, "eager_evaluation": True, "learned_splitter": True, "harmonization": True},
     }.items()
 } | {"default": {}}
 OBJECTIVES = [("tests/generic-maze", "sketch.props"), ("tests/time-energy", "optimality.props"), ("tests/pomdp-maze", "sketch.props")]
@@ -189,6 +191,36 @@ def test_both_children_of_a_binary_split_leave_out_a_used_option(mode, used, wei
 def test_a_binary_search_splits_into_two():
     synthesizer, _ = run("tests/pomdp-maze", SEARCHES["eager binary"])
     assert synthesizer.search_counters["split children"] == 2 * synthesizer.search_counters["splits"] > 0
+
+
+def synthesizer_of(project):
+    colored_mdp, task = load_colored_mdp(project)
+    return paynt.synthesizer.synthesizer_ar.SynthesizerAR(colored_mdp, task)
+
+
+def test_a_learned_score_factor_compares_a_parameter_with_all():
+    synthesizer = synthesizer_of("tests/generic-maze")
+    synthesizer.split_drops = {0: (3.0, 1.0, 3), 1: (8.0, 2.0, 4), None: (11.0, 3.0, 7)}
+    # 3 samples are not enough
+    assert synthesizer.split_score_factor(0) == 1.0
+    assert synthesizer.split_score_factor(1) == pytest.approx((8.0 / 2.0) / (11.0 / 3.0))
+    assert synthesizer.split_score_factor(2) == 1.0
+
+
+def test_the_learned_splitter_ignores_an_infinite_best_case():
+    synthesizer = synthesizer_of("tests/generic-maze")
+    optimality = synthesizer.task.specification.optimality
+    result = paynt.specification.property_result.MdpOptimalityResult(optimality, primary=SimpleNamespace(optimistic_value=math.inf))
+    node = SimpleNamespace(
+        split_prediction=(0, 1.0), parent_info=SimpleNamespace(objective_bound=5.0), analysis_result=SimpleNamespace(optimality_result=result)
+    )
+    synthesizer.learn_split(node)
+    assert synthesizer.split_drops == {}
+
+
+def test_the_learned_splitter_learns_from_the_splits():
+    synthesizer, _ = run("tests/generic-maze", SEARCHES["learned"])
+    assert synthesizer.search_counters["split drop samples"] > 0
 
 
 def test_the_estimate_learns_from_the_splits():

@@ -124,6 +124,7 @@ class SynthesizerHybrid(paynt.synthesizer.synthesizer_ar.SynthesizerAR, paynt.sy
             # analyze the parameter space
             self.verify_parameter_space(node)
             self.update_optimum(node)
+            self.learn_split(node)
             if self.best_assignment is not None and not self.task.specification.can_be_improved():
                 # an admissible design is all a specification without an objective asks for
                 return self.best_assignment

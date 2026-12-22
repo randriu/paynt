@@ -69,6 +69,8 @@ class SearchNode:
         self.split_loss: tuple[int, float, float] | None = None
         # AR's eager evaluation: the children of a node checked and split, which wait with it until it is explored
         self.children: list[SearchNode] | None = None
+        # AR's learned split parameter (see SynthesizerAR.learned_splitter): the parameter split last and the score it was chosen by
+        self.split_prediction: tuple[int, float] | None = None
 
     def collect_parent_info(self) -> ParentInfo:
         """Snapshot this node's state for handoff to the children it is about to be split into."""

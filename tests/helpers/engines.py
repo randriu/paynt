@@ -43,6 +43,7 @@ PLAIN = {
     "best_first_key": "bound",
     "eager_evaluation": False,
     "binary_split": None,
+    "learned_splitter": False,
 }
 # the search heuristics of AR, each an engine of its own; "ar" alone runs the defaults
 SEARCHES = {
