@@ -431,6 +431,16 @@ def require_supported_method(method: str, supported: Sequence[str], what: str) -
         raise InvalidInputError(f"{what} supports method {' or '.join(repr(name) for name in supported)}, got {method!r}")
 
 
+def require_mdp_for_dtnest(is_pomdp: bool) -> None:
+    """Raise NotImplementedError for dtnest on a POMDP: it takes the best scheduler of the MDP as the tree to approximate, which a tree over the observations
+    need not come close to."""
+    if is_pomdp:
+        raise UnsupportedError(
+            "dtnest does not support POMDPs: it accepts only trees close to the value of the best scheduler of the MDP, which a tree over the observations "
+            "need not reach; use decision-tree synthesis without --dtnest"
+        )
+
+
 def require_method_ar(method: str, what: str) -> None:
     """Raise ValueError unless method is "ar", for what (a noun phrase, e.g. "--dtnest") that always searches with AR over ColoringSmt."""
     if method != "ar":

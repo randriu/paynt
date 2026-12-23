@@ -1,9 +1,9 @@
-import pytest
-
 import paynt.colored_mdp
 import paynt.parser.sketch
 import paynt.pomdp
 import paynt.pomdp._utils
+
+from tests.helpers.storm_bugs import observation_valuations
 
 # o is 0 in the initial state and 1 everywhere else
 OBSERVABLE = """pomdp
@@ -51,7 +51,7 @@ class TestPomdpColoredMdpFactory:
                     name = factory.create_parameter_name(obs, memory, is_action_parameter)
                     assert factory.decode_parameter_name(name) == (is_action_parameter, obs, memory)
 
-    @pytest.mark.xfail(strict=True, reason="Storm gives every observable the value of the first one, and prints a true boolean as nothing")
+    @observation_valuations
     def test_the_observations_have_labels_of_their_own(self, pomdp_maze):
         """The 8 observations of pomdp-maze are given by six boolean observables."""
         assert len(set(pomdp_maze.factory.observation_labels)) == 8

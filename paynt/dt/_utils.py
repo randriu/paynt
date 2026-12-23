@@ -78,22 +78,32 @@ def hint_first(
     return spaces
 
 
-# TODO make this so that it works for POMDP observation valuations as well
+def _read_valuations(valuations: Any, num_entities: int) -> tuple[list[str], list[list[Any]]]:
+    """Identify variable names and extract the valuation of every entity (a state or an observation) in the same order."""
+    variable_names: list[str] | None = None
+    entity_valuations = []
+    for entity in range(num_entities):
+        valuation = json.loads(str(valuations.to_json(entity)))
+        if variable_names is None:
+            variable_names = list(valuation.keys())
+        entity_valuations.append([valuation[var_name] for var_name in variable_names])
+
+    assert variable_names is not None
+    return variable_names, entity_valuations
+
+
 def get_state_valuations(model: Any) -> tuple[list[str], list[list[Any]]]:
     """Identify variable names and extract state valuation in the same order."""
     assert model.has_state_valuations(), "model has no state valuations"
-    # get name
-    sv = model.state_valuations
-    variable_names: list[str] | None = None
-    state_valuations = []
-    for state in range(model.nr_states):
-        valuation = json.loads(str(sv.to_json(state)))
-        if variable_names is None:
-            variable_names = list(valuation.keys())
-        state_valuations.append([valuation[var_name] for var_name in variable_names])
+    return _read_valuations(model.state_valuations, model.nr_states)
 
-    assert variable_names is not None
-    return variable_names, state_valuations
+
+def get_observation_valuations(pomdp: Any) -> tuple[list[str], list[list[Any]]]:
+    """Identify the variable names of the observation valuations and extract, for every state, the valuation of its observation, as get_state_valuations does
+    for the state valuations."""
+    assert pomdp.has_observation_valuations(), "POMDP has no observation valuations"
+    variable_names, observation_valuations = _read_valuations(pomdp.observation_valuations, pomdp.nr_observations)
+    return variable_names, [observation_valuations[observation] for observation in pomdp.observations]
 
 
 def simplify_tree(tree: paynt.dt.decision_tree.DecisionTree | None, info: DtInfo) -> None:

@@ -370,7 +370,7 @@ void bindings_coloring(py::module& m) {
             std::vector<uint64_t> const&,
             std::vector<uint64_t> const&,
             uint64_t, uint64_t,
-            storm::storage::sparse::Valuations const&,
+            std::vector<std::vector<int64_t>> const&,
             storm::storage::BitVector const&,
             std::vector<std::string> const&,
             std::vector<std::vector<int64_t>> const&,

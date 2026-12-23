@@ -7,7 +7,7 @@ import paynt.dt.decision_tree
 import paynt.synthesizer.statistic
 import paynt.utils.timer
 
-from tests.helpers.models import get_sketch_paths, load_sketch
+from tests.helpers.models import get_sketch_paths, load_pomdp_tree_factory, load_sketch
 from tests.helpers.reference import read_properties
 
 
@@ -20,6 +20,18 @@ class TestDtSynthesis:
         # SMPMC finds the same, see test_smpmc_inner_engine.py
         assert synthesizer.best_tree_value == pytest.approx(0.48450450140758644, abs=1e-6)
         assert synthesizer.best_tree.to_string() == "roll\n"
+
+
+class TestPomdpTrees:
+    """Dt-pomdp, worked out in its sketch: a tree over the observable o needs depth 2 for the best memoryless policy, 2/3; seeing the secret wins always."""
+
+    @pytest.mark.parametrize("method", ["ar", "smpmc"])
+    @pytest.mark.parametrize(("depth", "optimum"), [(0, 1 / 2), (1, 7 / 12), (2, 2 / 3)])
+    def test_the_best_tree_of_each_depth_has_the_value_by_hand(self, method, depth, optimum):
+        factory, task = load_pomdp_tree_factory("tests/dt-pomdp")
+        synthesizer = paynt.dt.DtSynthesizer(factory, task, method=method)
+        synthesizer.synthesize_tree(depth)
+        assert synthesizer.best_tree_value == pytest.approx(optimum, abs=1e-6)
 
 
 class TestTwoConstraints:

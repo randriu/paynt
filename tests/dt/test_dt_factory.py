@@ -4,6 +4,9 @@ import paynt.colored_mdp
 import paynt.dt
 import paynt.dt._utils
 
+from tests.helpers.models import load_pomdp_tree_factory, load_sketch
+from tests.helpers.storm_bugs import observation_valuations
+
 
 class TestDtColoredMdpFactory:
     def test_load_sketch_produces_a_dt_colored_mdp(self, dt_orchard):
@@ -36,3 +39,28 @@ class TestDtColoredMdpFactory:
         factory = paynt.dt.DtColoredMdpFactory(dt_orchard.colored_mdp.underlying_mdp)
         assert factory.build_task is None
         assert factory.reset_tree(0).feature_info.decision_tree.get_depth() == 0
+
+
+class TestPomdp:
+    """The tree of a POMDP reads its observation valuations."""
+
+    def test_the_tree_reads_the_observation_of_each_state(self):
+        """dt-pomdp: the agent sees o = 2*(c >= 6) + (c odd) of the secret c in the 12 states after the placement."""
+        factory, _ = load_pomdp_tree_factory("tests/dt-pomdp")
+        assert [variable.name for variable in factory.variables] == ["o"]
+        names, state_valuations = paynt.dt._utils.get_state_valuations(factory.underlying_mdp)
+        relevant = list(factory.state_is_relevant_bv)
+        assert len(relevant) == 12
+        for state in relevant:
+            c = state_valuations[state][names.index("c")]
+            assert factory.relevant_state_valuations[state] == [2 * (c >= 6) + c % 2]
+
+    @observation_valuations
+    def test_distinct_observations_have_distinct_valuations(self):
+        """Pomdp-maze: six observables tell its observations apart."""
+        pomdp_factory, _ = load_sketch("tests/pomdp-maze")
+        factory = paynt.dt.DtColoredMdpFactory(pomdp_factory.pomdp)
+        relevant = list(factory.state_is_relevant_bv)
+        observations = {pomdp_factory.pomdp.observations[state] for state in relevant}
+        valuations = {tuple(factory.relevant_state_valuations[state]) for state in relevant}
+        assert len(valuations) == len(observations)

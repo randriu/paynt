@@ -15,7 +15,7 @@ import payntbind
 
 from .decision_tree import DecisionTree, DtVariable
 from .coloring_general import decision_tree_coloring
-from ._utils import get_state_valuations
+from ._utils import get_observation_valuations, get_state_valuations
 
 import logging
 
@@ -23,7 +23,10 @@ logger = logging.getLogger(__name__)
 
 
 class DtColoredMdpFactory:
-    """Constructs a ColoredMdp (feature_kind "dt") for a given decision-tree depth."""
+    """Constructs a ColoredMdp (feature_kind "dt") for a given decision-tree depth.
+
+    The tree of an MDP reads its state valuations, the tree of a POMDP its observation valuations: states of one observation then take the same action.
+    """
 
     feature_kind = "dt"
 
@@ -33,11 +36,20 @@ class DtColoredMdpFactory:
     filter_deterministic_states = True
 
     def __init__(self, mdp: Any, build_task: paynt.dt.task.DtTask | None = None, use_exact: bool = False):
+        """:param mdp: an MDP or a POMDP"""
         self.build_task = build_task
         self.use_exact = use_exact
         add_dont_care_action = getattr(build_task, "add_dont_care_action", True)
 
         make_rewards_action_based(mdp)  # needed for initialization
+        # the tree reads the observation valuations of a POMDP
+        self.is_pomdp = mdp.is_partially_observable
+        if self.is_pomdp:
+            valuations = get_observation_valuations(mdp)
+            # a sub-MDP (Storm's submodel builder) cannot be built from a POMDP
+            mdp = paynt.model.model.SubmodelBuilder.pomdp_to_mdp(mdp)
+        else:
+            valuations = get_state_valuations(mdp)
 
         # identify relevant states: non-absorbing states with more than one action
         state_is_relevant = [True for state in range(mdp.nr_states)]
@@ -65,7 +77,7 @@ class DtColoredMdpFactory:
         # TODO filter irrelevant actions?
 
         # get variable domains on relevant states
-        variable_name, state_valuations = get_state_valuations(mdp)
+        variable_name, state_valuations = valuations
         num_variables = len(variable_name)
         variable_domain_sets: list[set[Any]] = [set() for variable in range(num_variables)]
         for state in self.state_is_relevant_bv:
@@ -133,7 +145,7 @@ class DtColoredMdpFactory:
                 self.choice_to_action,
                 num_actions,
                 dont_care_action,
-                self.underlying_mdp.state_valuations,
+                self.relevant_state_valuations,
                 self.state_is_relevant_bv,
                 variable_name,
                 variable_domain,
