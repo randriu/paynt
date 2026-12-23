@@ -441,6 +441,18 @@ def require_mdp_for_dtnest(is_pomdp: bool) -> None:
         )
 
 
+def require_pomdp_for_fsc_with_trees(is_pomdp: bool, fsc_with_trees: bool) -> None:
+    """Raise UnsupportedError for --fsc-with-trees on an MDP, which has no FSCs."""
+    if fsc_with_trees and not is_pomdp:
+        raise UnsupportedError("--fsc-with-trees synthesizes an FSC of a POMDP: use --tree-depth alone for an MDP")
+
+
+def require_scheduler_mapping_without_memory(memory_size: int, scheduler_path: str | None) -> None:
+    """Raise UnsupportedError for mapping a scheduler to a tree over a POMDP with memory: the scheduler has none."""
+    if memory_size > 1 and scheduler_path is not None:
+        raise UnsupportedError("--tree-map-scheduler maps a scheduler without memory: use it without --fsc-memory-size")
+
+
 def require_method_ar(method: str, what: str) -> None:
     """Raise ValueError unless method is "ar", for what (a noun phrase, e.g. "--dtnest") that always searches with AR over ColoringSmt."""
     if method != "ar":

@@ -160,7 +160,7 @@ def setup_logger(log_path: str | None = None) -> list[logging.Handler]:
     default=1,
     show_default=True,
     panel="FSC synthesis (POMDP / Dec-POMDP / POSMG / family)",
-    help="implicit memory size for (Dec-)POMDP FSCs",
+    help="implicit memory size for (Dec-)POMDP FSCs; with --tree-depth, the memory nodes of the tree of a POMDP",
 )
 @add_options(paynt.pomdp._cli.options)
 @add_options(paynt.pomdp.saynt._cli.options)
@@ -206,6 +206,7 @@ def paynt_run(
     mdp_discard_unreachable_choices: bool,
     tree_depth: int | None,
     tree_enumeration: bool,
+    fsc_with_trees: bool,
     tree_map_scheduler: str | None,
     add_dont_care_action: bool,
     constraint_bound: float | None,
@@ -228,6 +229,8 @@ def paynt_run(
 
     if prop is not None and get_current_context().get_parameter_source("props") is not ParameterSource.DEFAULT:
         raise click.UsageError("--prop and --props both give the properties, use one of them")
+    if fsc_with_trees and tree_depth is None:
+        raise click.UsageError("--fsc-with-trees needs --tree-depth, the depth of the tree of each memory node")
 
     profiler = None
     if profiling:
@@ -250,6 +253,7 @@ def paynt_run(
         "posterior_aware": posterior_aware,
         "discard_unreachable_choices": mdp_discard_unreachable_choices,
         "tree_enumeration": tree_enumeration,
+        "fsc_with_trees": fsc_with_trees,
         "scheduler_path": tree_map_scheduler,
         "add_dont_care_action": add_dont_care_action,
         "max_subtree_depth": dtnest_subtree_depth,

@@ -47,6 +47,7 @@ The models in `models/tests`. "Designs" is the size of the parameter space.
 | `dt-maze` | MDP | 15 / 67 | 1 / 7 | `R{"steps"}min` | decision trees, choice formulas |
 | `dt-orchard` | MDP | 6869 / 19349 | 1 / 7 | `Pmax` | decision trees, dtnest |
 | `dt-pomdp` | POMDP | 37 / 49 | 1 / 5 (depth 0) | `Pmax` | decision trees over observation valuations; a single observable, see `storm_bugs.OBSERVATION_VALUATIONS` |
+| `dt-fsc` | POMDP | 9 / 11 | 1 / 11 (depth 0, memory 2) | `Pmax` | decision trees over observation valuations and memory (FSCs), a tree per memory node (`fsc_with_trees`) |
 
 Where the answers the tests expect come from:
 - by hand:
@@ -55,7 +56,7 @@ Where the answers the tests expect come from:
   - `mdp-family-correlated`: worst cases 0.45 and 0.36, worked out in its sketch
   - `smpmc-tiny`: `Pmax` 1.0, with x1=4
   - `time-energy`: the trips of 4 hours, (0,2), (1,1) and (2,0); `tree.props` needs a tree of depth 1; `optimality.props`: 4 units of energy
-  - `constraint-decided-by-one-design`, `edge-cases`, `conditional` and `dt-pomdp`: in the comments of the sketches
+  - `constraint-decided-by-one-design`, `edge-cases`, `conditional`, `dt-pomdp` and `dt-fsc`: in the comments of the sketches
 - all designs checked one by one: `tests/helpers/reference.py`, with Storm in exact arithmetic; `soundness/test_reference.py` checks it against the answers by hand
 - another engine: the decision-tree optima, where AR and SMPMC agree
 - solver output, so a regression check only:

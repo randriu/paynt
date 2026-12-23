@@ -63,6 +63,28 @@ def test_a_tree_depth_gives_a_tree_for_a_pomdp(run_paynt, caplog):
     assert "tree: depth 2" in caplog.text
 
 
+def test_a_tree_for_a_pomdp_has_the_memory_of_the_fsc_memory_size(run_paynt, caplog):
+    """Dt-fsc: with 2 nodes, a tree of depth 2 wins always."""
+    caplog.set_level("INFO")
+    run_paynt("tests/dt-fsc", "--tree-depth", "2", "--fsc-memory-size", "2")
+    assert "optimum: 1.0" in caplog.text
+    assert "MDP upper bound: 1.0" in caplog.text
+
+
+def test_fsc_with_trees_gives_each_memory_node_a_tree(run_paynt, caplog):
+    caplog.set_level("INFO")
+    run_paynt("tests/dt-fsc", "--tree-depth", "2", "--fsc-memory-size", "2", "--fsc-with-trees")
+    assert "memory node 1:" in caplog.text
+    assert "trees of 2 memory nodes: depth 2" in caplog.text
+
+
+def test_fsc_with_trees_needs_a_tree_depth():
+    project = os.path.join(paynt_models_dir, "tests/dt-fsc")
+    result = CliRunner().invoke(paynt.cli.paynt_run, [project, "--fsc-memory-size", "2", "--fsc-with-trees"], standalone_mode=False)
+    assert isinstance(result.exception, click.UsageError)
+    assert "--fsc-with-trees needs --tree-depth" in result.exception.message
+
+
 def test_prop_and_props_are_not_given_together():
     project = os.path.join(paynt_models_dir, "tests/time-energy")
     # click returns the error instead of printing it, so the test does not depend on how the terminal shows it

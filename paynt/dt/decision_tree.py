@@ -96,6 +96,9 @@ class DecisionTreeNode:
             return 0
         return 1 + max([child.get_depth() for child in self.child_nodes])
 
+    def num_decision_nodes(self) -> int:
+        return 0 if self.is_terminal else 1 + sum(child.num_decision_nodes() for child in self.child_nodes)
+
     def set_node_from_helper(self, tree_helper_node: dict, variable_names: list[str], variable_domains: list[list[int]], action_labels: list[str]) -> None:
         if tree_helper_node["leaf"]:
             self.action = action_labels.index(tree_helper_node["chosen"][0])
@@ -433,6 +436,17 @@ class DecisionTree:
 
     def normalize_boolean_variable_nodes_for_output(self) -> None:
         self.root.normalize_boolean_variable_nodes_for_output(self.variables)
+
+    def leaf_action(self, valuation: list[Any]) -> int:
+        """The action of the leaf that a state of this valuation reaches."""
+        node = self.root
+        while not node.is_terminal:
+            assert node.variable is not None and node.variable_bound is not None
+            child = node.child_true if valuation[node.variable] <= self.variables[node.variable].domain[node.variable_bound] else node.child_false
+            assert child is not None
+            node = child
+        assert node.action is not None
+        return node.action
 
     def to_string(self) -> str:
         output_tree = self.copy()
