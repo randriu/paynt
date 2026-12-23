@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import signal
+from types import SimpleNamespace
 
 import click
 import pytest
@@ -64,6 +65,23 @@ def test_prop_and_props_are_not_given_together():
     )
     assert isinstance(result.exception, click.UsageError)
     assert "--prop and --props" in result.exception.message
+
+
+def test_only_the_ar_options_given_reach_the_task(monkeypatch):
+    monkeypatch.setattr(paynt.utils.timer.GlobalTimer, "global_timer", None)
+    tasks = []
+    monkeypatch.setattr(paynt.api, "get_synthesizer", lambda factory, task, *args: tasks.append(task) or SimpleNamespace(run=lambda threshold: None))
+    project = os.path.join(paynt_models_dir, "tests/time-energy")
+    for args, settings in [
+        ([], {}),
+        (
+            ["--ar-search", "dfs", "--no-ar-harmonization", "--ar-harmonization-backoff", "7"],
+            {"search": "dfs", "harmonization": False, "harmonization_backoff": 7},
+        ),
+    ]:
+        result = CliRunner().invoke(paynt.cli.paynt_run, [project, "--props", "optimality.props", *args], standalone_mode=False)
+        assert result.exception is None
+        assert tasks[-1].ar_settings == settings
 
 
 def test_the_drn_export_is_the_model_paynt_builds(run_paynt):

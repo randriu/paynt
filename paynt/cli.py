@@ -20,6 +20,7 @@ import paynt.dt.dtnest._cli
 import paynt.pomdp._cli
 import paynt.pomdp.saynt._cli
 import paynt.mdp_family._cli
+import paynt.synthesizer._cli
 import paynt.synthesizer.smpmc._cli
 
 import rich_click as click
@@ -146,6 +147,7 @@ def setup_logger(log_path: str | None = None) -> list[logging.Handler]:
 @click.option(
     "--costs-threshold", type=int, default=None, panel="Synthesis", help="threshold for --constraint costs (reads a sketch.costs file in the project)"
 )
+@add_options(paynt.synthesizer._cli.options)
 @click.option(
     "--fsc-synthesis",
     is_flag=True,
@@ -212,6 +214,13 @@ def paynt_run(
     dtnest_error_threshold: float,
     constraint: str | None,
     costs_threshold: int | None,
+    ar_search: str,
+    ar_binary_split: bool,
+    ar_learned_splitter: bool,
+    ar_harmonization: bool,
+    ar_harmonization_backoff: int,
+    ar_order_children: bool,
+    ar_lazy_pruning: bool,
     smpmc_forall: str | None,
     smpmc_verify_robust: bool,
     profiling: bool,
@@ -252,6 +261,15 @@ def paynt_run(
         "forall_pattern": smpmc_forall,
         "verify_robust": smpmc_verify_robust,
         "conditional_parameters": conditional_parameters,
+        "ar_settings": ar_settings_given(
+            search=ar_search,
+            binary_split=ar_binary_split,
+            learned_splitter=ar_learned_splitter,
+            harmonization=ar_harmonization,
+            harmonization_backoff=ar_harmonization_backoff,
+            order_children=ar_order_children,
+            lazy_pruning=ar_lazy_pruning,
+        ),
     }
 
     storm_control = None
@@ -290,6 +308,12 @@ def paynt_run(
     if interrupted:
         # the exit status of a program stopped by SIGINT, which tells a script that the search did not finish
         sys.exit(130)
+
+
+def ar_settings_given(**settings: Any) -> dict[str, Any]:
+    """The AR search settings given on the command line (see paynt.synthesizer._cli): the others keep the defaults of SynthesizerAR."""
+    context = get_current_context()
+    return {name: value for name, value in settings.items() if context.get_parameter_source(f"ar_{name}") is not ParameterSource.DEFAULT}
 
 
 @contextlib.contextmanager

@@ -77,12 +77,6 @@ class TestBestFirst:
         frontier.push([node("known", 5), node("unknown", math.inf)])
         assert frontier.pop().name == "unknown"
 
-    def test_always_plunges_with_too_many_open_nodes(self):
-        frontier = search_node.BestFirst(lambda n: n.promise, lambda best: 0.0, max_open=2)
-        frontier.push([node("a", 10), node("b", 9)])
-        frontier.push([node("child", 1)])
-        assert frontier.pop().name == "child"
-
     def test_open_nodes_leave_out_the_explored_ones(self):
         frontier = search_node.BestFirst(lambda n: n.promise, lambda best: math.inf)
         frontier.push([node("old", 10)])
@@ -175,6 +169,15 @@ def test_a_binary_search_splits_into_two():
 def synthesizer_of(project):
     colored_mdp, task = load_colored_mdp(project)
     return paynt.synthesizer.synthesizer_ar.SynthesizerAR(colored_mdp, task)
+
+
+def test_the_search_settings_of_the_task_change_its_synthesizer_only():
+    colored_mdp, task = load_colored_mdp("tests/generic-maze")
+    task.ar_settings = {"search": "dfs", "binary_split": False}
+    synthesizer = paynt.synthesizer.synthesizer_ar.SynthesizerAR(colored_mdp, task)
+    assert synthesizer.search == "dfs" and synthesizer.binary_split is False
+    assert paynt.synthesizer.synthesizer_ar.SynthesizerAR.search == "best-first"
+    assert synthesizer.run().value == pytest.approx(run("tests/generic-maze", {})[1].value)
 
 
 def test_a_learned_score_factor_compares_a_parameter_with_all():

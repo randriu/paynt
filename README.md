@@ -81,6 +81,15 @@ where ``PROJECT`` is the path to the benchmark folder and the most important opt
 
 Interrupting with SIGINT during the synthesis stops it as the time limit does: PAYNT reports the best design found so far (exit status 130).
 
+Options of the AR search (also the AR part of Hybrid; every switch is on by default and has a ``--no-...`` form):
+- ``--ar-search [best-first|dfs]``: with an objective, explore the open nodes by their best case or depth first (Hybrid is always depth first) [default: ``best-first``]
+- ``--ar-binary-split``: with an objective, split a node into two children rather than one per option the scheduler uses
+- ``--ar-learned-splitter``: with an objective, prefer to split on the parameters whose splits lowered the best case most so far
+- ``--ar-harmonization``: round the inconsistent scheduler of an undecided node into a design and check it
+- ``--ar-harmonization-backoff INTEGER``: after a rounded design that is not accepted, double the number of nodes until the next one, up to this many (0: round at every node) [default: 64]
+- ``--ar-order-children``: without an objective, explore first the child with the option the scheduler uses most
+- ``--ar-lazy-pruning``: discard a node whose inherited best case cannot improve the optimum, without checking it
+
 Options associated with the synthesis of finite-state controllers (FSCs) for a POMDP include:
 - ``--fsc-memory-size INTEGER``    implicit memory size for (Dec-)POMDP FSCs [default: 1]
 - ``--fsc-synthesis``: enables incremental synthesis of FSCs for a (Dec-)POMDP using iterative exploration of k-FSCs

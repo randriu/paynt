@@ -35,6 +35,10 @@ class SynthesizerARDt(paynt.synthesizer.synthesizer_ar.SynthesizerAR):
         super().__init__(colored_mdp, task)
         self.counters_reset()
 
+    def apply_search_settings(self, settings):
+        # DT keeps its own search (see the pins above)
+        pass
+
     @property
     def method_name(self):
         return "AR (decision tree)"

@@ -265,8 +265,6 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
     # soon as it is explored, so that each one waits ordered by its own best case, and dives into them while they may reach the optimum; without one, always
     # depth first
     search = "best-first"
-    # best-first: with this many open nodes, always dive into the children of the node explored last (see BestFirst)
-    max_open_nodes = 100000
     # with an objective, split a node into two children (see binary_suboptions) rather than one per option the scheduler uses; without one, always one per
     # option
     binary_split = True
@@ -284,6 +282,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         # harmonization_backoff: the nodes between two rounded designs, and those left until the next one
         self.harmonization_interval = 1
         self.harmonization_countdown = 0
+        self.apply_search_settings(task.ar_settings)
         paynt.utils.error_handling.require_no_step_bounds(
             task.specification,
             "AR (also inside hybrid)",
@@ -591,12 +590,17 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             assert self.stat is not None
             self.stat.new_fsc_found(node.analysis_result.improving_value, ia, pomdp_utils.policy_size(self.colored_mdp, ia))
 
+    def apply_search_settings(self, settings: dict[str, Any]) -> None:
+        """Set the search heuristics given on the command line for this synthesizer (see paynt.synthesizer._cli)."""
+        for name, value in settings.items():
+            setattr(self, name, value)
+
     def frontier(self) -> paynt.synthesizer.search_node.DepthFirst | paynt.synthesizer.search_node.BestFirst:
         """The open nodes of the search, in the order of the search strategy."""
         assert self.search in ("dfs", "best-first"), self.search
         if self.search == "dfs" or self.task.specification.optimality is None:
             return paynt.synthesizer.search_node.DepthFirst()
-        return paynt.synthesizer.search_node.BestFirst(self.objective_promise, self.objective_tolerance, self.max_open_nodes)
+        return paynt.synthesizer.search_node.BestFirst(self.objective_promise, self.objective_tolerance)
 
     def signed(self, value: Any) -> float:
         """A value of the objective, signed so that higher is better."""

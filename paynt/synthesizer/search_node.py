@@ -166,13 +166,11 @@ class BestFirst:
 
     :param promise: how promising a node is, higher is better (inf if unknown, so it is not put off)
     :param tolerance: given the best promise of an open node, how much less a child may promise to be explored before it (0: never plunge, inf: always)
-    :param max_open: with this many open nodes, always plunge, which keeps the number from growing much further
     """
 
-    def __init__(self, promise: Callable[[SearchNode], float], tolerance: Callable[[float], float], max_open: int = 100000) -> None:
+    def __init__(self, promise: Callable[[SearchNode], float], tolerance: Callable[[float], float]) -> None:
         self.promise = promise
         self.tolerance = tolerance
-        self.max_open = max_open
         # [-promise, -order of push, node]: the most promising first, the last pushed among equals; node is None once it is taken while plunging, so that the
         # heap does not keep it (and the model it is checked on) after it is explored
         self.heap: list[list[Any]] = []
@@ -205,7 +203,7 @@ class BestFirst:
         self.size -= 1
         if self.dive:
             entry = self.dive[-1]
-            if entry is not best and (self.size >= self.max_open or -entry[0] >= -best[0] - self.tolerance(-best[0])):
+            if entry is not best and -entry[0] >= -best[0] - self.tolerance(-best[0]):
                 self.dive.pop()
                 node = entry[2]
                 entry[2] = None
