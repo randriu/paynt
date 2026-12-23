@@ -382,6 +382,10 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
                 if accepting and better:
                     admissible_assignment, admissible_value = assignment, value
 
+            if spec.optimality is None and len(node.constraint_indices) == 1 and not constraint.best_case_is_unknown(result.primary.value):
+                # the only constraint left, without an objective: the worst case could only show that every design satisfies it, while one design is all the
+                # search needs; it nearly never does, and a split finds such a design as soon (measured)
+                continue
             # the worst case: if it satisfies the constraint, every design does
             result.secondary = model.model_check_property(constraint, alt=True)
             if mdp.is_deterministic and result.primary.value != result.secondary.value:

@@ -9,7 +9,9 @@ from types import SimpleNamespace
 
 import pytest
 
+import paynt.model.model
 import paynt.parameter_space.parameter_space
+import paynt.parser.sketch
 import paynt.specification.property_result
 import paynt.synthesizer.search_node as search_node
 import paynt.synthesizer.synthesizer
@@ -17,7 +19,7 @@ import paynt.synthesizer.synthesizer_ar
 import paynt.utils.timer
 
 from tests.helpers.engines import PLAIN, search
-from tests.helpers.models import load_colored_mdp
+from tests.helpers.models import get_sketch_paths, load_colored_mdp
 
 # best-first searches by an estimate, with eager evaluation or binary splits (see SynthesizerAR), each on top of plain AR; "default" is AR's defaults
 SEARCHES = {
@@ -221,6 +223,25 @@ def test_the_learned_splitter_ignores_an_infinite_best_case():
 def test_the_learned_splitter_learns_from_the_splits():
     synthesizer, _ = run("tests/generic-maze", SEARCHES["learned"])
     assert synthesizer.search_counters["split drop samples"] > 0
+
+
+def test_the_only_constraint_without_an_objective_is_not_checked_in_the_worst_case(tmp_path, monkeypatch):
+    props_path = tmp_path / "constraint.props"
+    # the optimum is 8.13, so no design satisfies it
+    props_path.write_text('R{"steps"}<=8.1 [F "goal"]\n')
+    factory, task = paynt.parser.sketch.Sketch.load_sketch(get_sketch_paths("tests/generic-maze")[0], str(props_path))
+    directions = []
+    model_check_property = paynt.model.model.Mdp.model_check_property
+
+    def check(self, prop, alt=False):
+        if self.model.is_nondeterministic_model:
+            directions.append(alt)
+        return model_check_property(self, prop, alt)
+
+    monkeypatch.setattr(paynt.model.model.Mdp, "model_check_property", check)
+    result = paynt.synthesizer.synthesizer.Synthesizer.for_method(factory.build(), task, "ar").run()
+    assert not result.success
+    assert len(directions) > 1 and not any(directions)
 
 
 def test_the_estimate_learns_from_the_splits():
