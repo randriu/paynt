@@ -1,6 +1,6 @@
 """Compare a run of run.py with the earlier runs in the history, report it in markdown and append it to the history.
 
-Exits with 1 when a case failed or got worse, so that the scheduled workflow fails and notifies.
+Exits with 1 when a case failed or got worse.
 """
 
 import argparse
