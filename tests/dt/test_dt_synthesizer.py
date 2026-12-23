@@ -4,10 +4,11 @@ import stormpy
 import paynt.dt
 import paynt.dt._utils
 import paynt.dt.decision_tree
+import paynt.parser.sketch
 import paynt.synthesizer.statistic
 import paynt.utils.timer
 
-from tests.helpers.models import get_sketch_paths, load_pomdp_tree_factory, load_sketch
+from tests.helpers.models import get_sketch_paths, load_sketch
 from tests.helpers.reference import read_properties
 
 
@@ -22,16 +23,49 @@ class TestDtSynthesis:
         assert synthesizer.best_tree.to_string() == "roll\n"
 
 
+# the agent never sees the coin c: it decides only in phase 1
+BLIND = """pomdp
+
+observables
+    phase
+endobservables
+
+module m
+    phase : [0..2] init 0;
+    c : [0..1] init 0;
+    won : bool init false;
+    [toss] phase=0 -> 0.5 : (phase'=1) & (c'=0) + 0.5 : (phase'=1) & (c'=1);
+    [a] phase=1 -> (phase'=2) & (won'=c=0);
+    [b] phase=1 -> (phase'=2) & (won'=c=1);
+    [done] phase=2 -> true;
+endmodule
+
+label "goal" = won;
+"""
+
+
 class TestPomdpTrees:
     """Dt-pomdp, worked out in its sketch: a tree over the observable o needs depth 2 for the best memoryless policy, 2/3; seeing the secret wins always."""
 
     @pytest.mark.parametrize("method", ["ar", "smpmc"])
     @pytest.mark.parametrize(("depth", "optimum"), [(0, 1 / 2), (1, 7 / 12), (2, 2 / 3)])
     def test_the_best_tree_of_each_depth_has_the_value_by_hand(self, method, depth, optimum):
-        factory, task = load_pomdp_tree_factory("tests/dt-pomdp")
+        factory, task = load_sketch("tests/dt-pomdp", task_kwargs={"tree_depth": 0})
         synthesizer = paynt.dt.DtSynthesizer(factory, task, method=method)
         synthesizer.synthesize_tree(depth)
         assert synthesizer.best_tree_value == pytest.approx(optimum, abs=1e-6)
+
+    @pytest.mark.parametrize("method", ["ar", "smpmc"])
+    def test_a_tree_with_no_variable_to_split_on_is_a_leaf(self, tmp_path, method):
+        """BLIND: a guess wins with 1/2."""
+        (tmp_path / "sketch.templ").write_text(BLIND)
+        (tmp_path / "sketch.props").write_text('Pmax=? [F "goal"]\n')
+        factory, task = paynt.parser.sketch.Sketch.load_sketch(str(tmp_path / "sketch.templ"), str(tmp_path / "sketch.props"), task_kwargs={"tree_depth": 2})
+        assert factory.variables == []
+        synthesizer = paynt.dt.DtSynthesizer(factory, task, method=method)
+        synthesizer.synthesize_tree(2)
+        assert synthesizer.best_tree_value == pytest.approx(1 / 2)
+        assert synthesizer.best_tree.get_depth() == 0
 
 
 class TestTwoConstraints:

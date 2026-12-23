@@ -204,7 +204,7 @@ def paynt_run(
     unfold_strategy_storm: str,
     export_synthesis: str | None,
     mdp_discard_unreachable_choices: bool,
-    tree_depth: int,
+    tree_depth: int | None,
     tree_enumeration: bool,
     tree_map_scheduler: str | None,
     add_dont_care_action: bool,
@@ -249,7 +249,6 @@ def paynt_run(
         "memory_size": fsc_memory_size,
         "posterior_aware": posterior_aware,
         "discard_unreachable_choices": mdp_discard_unreachable_choices,
-        "tree_depth": tree_depth,
         "tree_enumeration": tree_enumeration,
         "scheduler_path": tree_map_scheduler,
         "add_dont_care_action": add_dont_care_action,
@@ -271,6 +270,10 @@ def paynt_run(
             lazy_pruning=ar_lazy_pruning,
         ),
     }
+
+    # only a given tree depth sends a POMDP to decision-tree synthesis
+    if tree_depth is not None:
+        task_kwargs["tree_depth"] = tree_depth
 
     storm_control = None
     if storm_pomdp:

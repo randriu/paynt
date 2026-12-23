@@ -9,7 +9,7 @@ import paynt.model.model_builder
 import paynt.task
 import paynt.utils.error_handling
 
-from tests.helpers.models import get_sketch_paths, load_pomdp_tree_factory, load_sketch
+from tests.helpers.models import get_sketch_paths, load_sketch
 
 # the value of the don't-care action everywhere (solver output, a regression value); the best scheduler of the MDP gives 0.6314
 RANDOM = 0.48451914218945663
@@ -77,7 +77,7 @@ def test_the_relative_error_does_not_raise_the_bar_for_subtrees():
 
 def test_a_pomdp_is_refused():
     """The tree that dtnest approximates is that of the best scheduler of the MDP, which wins always in dt-pomdp; a tree over its observations wins with 2/3."""
-    factory, task = load_pomdp_tree_factory("tests/dt-pomdp")
+    factory, task = load_sketch("tests/dt-pomdp", task_kwargs={"tree_depth": 0})
     build_task = paynt.dt.dtnest.DtNestTask()
     with pytest.raises(paynt.utils.error_handling.UnsupportedError, match="dtnest does not support POMDPs"):
         paynt.dt.dtnest.synthesize(factory, task, build_task)

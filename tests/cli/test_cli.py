@@ -57,6 +57,12 @@ def test_properties_given_on_the_command_line(run_paynt, caplog):
     assert "optimum: 4.0" in caplog.text
 
 
+def test_a_tree_depth_gives_a_tree_for_a_pomdp(run_paynt, caplog):
+    caplog.set_level("INFO")
+    run_paynt("tests/dt-pomdp", "--tree-depth", "2")
+    assert "tree: depth 2" in caplog.text
+
+
 def test_prop_and_props_are_not_given_together():
     project = os.path.join(paynt_models_dir, "tests/time-energy")
     # click returns the error instead of printing it, so the test does not depend on how the terminal shows it

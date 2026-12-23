@@ -9,7 +9,13 @@ import rich_click as click
 _PANEL = "Decision tree synthesis"
 
 options = [
-    click.option("--tree-depth", default=0, type=int, panel=_PANEL, help="decision tree synthesis: tree depth"),
+    click.option(
+        "--tree-depth",
+        default=None,
+        type=int,
+        panel=_PANEL,
+        help="decision tree synthesis: tree depth (default 0); a POMDP gets a tree over its observation valuations instead of an FSC when this is given",
+    ),
     click.option(
         "--tree-enumeration",
         is_flag=True,

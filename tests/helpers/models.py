@@ -6,7 +6,6 @@ import os
 import payntbind.synthesis
 
 import paynt.colored_mdp
-import paynt.dt
 import paynt.parser.sketch
 from paynt.examples import paynt_models_dir
 
@@ -24,12 +23,6 @@ def load_colored_mdp(project, sketch_name="sketch.templ", props_name="sketch.pro
     """The (colored_mdp, task) pair of a project of models/."""
     factory, task = load_sketch(project, sketch_name, props_name, **kwargs)
     return factory.build(), task
-
-
-def load_pomdp_tree_factory(project, sketch_name="sketch.templ", props_name="sketch.props"):
-    """The (DtColoredMdpFactory, task) pair of a POMDP of models/: Sketch.load_sketch makes the FSC factory of a POMDP, the trees are over its POMDP."""
-    factory, task = load_sketch(project, sketch_name, props_name)
-    return paynt.dt.DtColoredMdpFactory(factory.pomdp, paynt.dt.DtTask()), task
 
 
 class Project:

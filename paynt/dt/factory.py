@@ -120,7 +120,8 @@ class DtColoredMdpFactory:
             dont_care_action = self.action_labels.index(DtColoredMdpFactory.DONT_CARE_ACTION_LABEL)
 
         decision_tree = DecisionTree(self.action_labels, self.variables)
-        decision_tree.set_depth(depth)
+        # with no variable to split on (the relevant states share one valuation), a tree is a leaf
+        decision_tree.set_depth(depth if self.variables else 0)
 
         variables = decision_tree.variables
         variable_name = [v.name for v in variables]

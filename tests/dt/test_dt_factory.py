@@ -4,7 +4,7 @@ import paynt.colored_mdp
 import paynt.dt
 import paynt.dt._utils
 
-from tests.helpers.models import load_pomdp_tree_factory, load_sketch
+from tests.helpers.models import load_sketch
 from tests.helpers.storm_bugs import observation_valuations
 
 
@@ -46,7 +46,7 @@ class TestPomdp:
 
     def test_the_tree_reads_the_observation_of_each_state(self):
         """dt-pomdp: the agent sees o = 2*(c >= 6) + (c odd) of the secret c in the 12 states after the placement."""
-        factory, _ = load_pomdp_tree_factory("tests/dt-pomdp")
+        factory, _ = load_sketch("tests/dt-pomdp", task_kwargs={"tree_depth": 0})
         assert [variable.name for variable in factory.variables] == ["o"]
         names, state_valuations = paynt.dt._utils.get_state_valuations(factory.underlying_mdp)
         relevant = list(factory.state_is_relevant_bv)
