@@ -63,11 +63,7 @@ class SearchNode:
         self.analysis_result: paynt.specification.property_result.MdpSpecificationResult | None = None
         # lazily populated by SearchNode.encode, CEGIS/Hybrid only
         self.encoding: paynt.parameter_space.smt.ParameterSpaceEncoding | None = None
-        # AR's best-first search by estimate (see SynthesizerAR.estimate_children): the estimate of the value of the node's best design, signed so that higher
-        # is better, and what its check tells about the parameter split last: (the parameter, the share of its weight the node lost, the parent's best case)
-        self.estimate: float | None = None
-        self.split_loss: tuple[int, float, float] | None = None
-        # AR's eager evaluation: the children of a node checked and split, which wait with it until it is explored
+        # AR's best-first search: the children of a node checked and split, which wait with it until it is explored
         self.children: list[SearchNode] | None = None
         # AR's learned split parameter (see SynthesizerAR.learned_splitter): the parameter split last and the score it was chosen by
         self.split_prediction: tuple[int, float] | None = None

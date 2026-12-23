@@ -23,14 +23,7 @@ ENGINES = [
     "cegis, general",
     "smpmc, general",
     "ar, plain",
-    "ar, heuristics",
-    "ar, best-first",
-    "ar, estimate",
-    "ar, eager",
-    "ar, binary",
-    "ar, balanced",
     "hybrid, plain",
-    "hybrid, heuristics",
 ]
 # AR with every search heuristic off (see SynthesizerAR)
 PLAIN = {
@@ -39,24 +32,11 @@ PLAIN = {
     "order_children": False,
     "lazy_pruning": False,
     "search": "dfs",
-    "plunge": 0.0,
-    "best_first_key": "bound",
-    "eager_evaluation": False,
-    "binary_split": None,
+    "binary_split": False,
     "learned_splitter": False,
 }
-# the search heuristics of AR, each an engine of its own; "ar" alone runs the defaults
-SEARCHES = {
-    "plain": PLAIN,
-    "heuristics": PLAIN | {"harmonization": True, "order_children": True, "lazy_pruning": True},
-    "best-first": PLAIN
-    | {"harmonization": True, "harmonization_backoff": 4, "order_children": True, "lazy_pruning": True, "search": "best-first", "plunge": 0.5},
-    "estimate": PLAIN | {"harmonization": True, "lazy_pruning": True, "search": "best-first", "plunge": 1.0, "best_first_key": "estimate"},
-    "eager": PLAIN | {"harmonization": True, "lazy_pruning": True, "search": "best-first", "eager_evaluation": True, "best_first_key": "estimate"},
-    "binary": PLAIN
-    | {"harmonization": True, "lazy_pruning": True, "search": "best-first", "plunge": 1.0, "eager_evaluation": True, "binary_split": "one-vs-rest"},
-    "balanced": PLAIN | {"harmonization": True, "order_children": True, "lazy_pruning": True, "binary_split": "balanced"},
-}
+# "ar" and "hybrid" run the defaults, "ar, plain" and "hybrid, plain" every search heuristic off
+SEARCHES = {"plain": PLAIN}
 # the default model checking precision
 PRECISION = 1e-4
 

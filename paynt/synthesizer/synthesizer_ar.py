@@ -158,35 +158,13 @@ def summed_option_weights(
     return total
 
 
-def binary_suboptions(options: list[int], used: list[int], weights: dict[int, tuple[float, int]], mode: str) -> list[list[int]]:
-    """Two suboptions of a parameter with these options, of which the schedulers use several (with these weights, see option_weights), the one with the
-    heaviest used option last:
-
-    - "one-vs-rest": the heaviest used option against all the others
-    - "unused-with-heaviest": the heaviest used option and the unused ones against the other used options
-    - "balanced": the used options in two groups of about equal weight, the unused ones with the lighter group
-    """
+def binary_suboptions(options: list[int], used: list[int], weights: dict[int, tuple[float, int]]) -> list[list[int]]:
+    """Two suboptions of a parameter with these options, of which the schedulers use several (with these weights, see option_weights): the other used
+    options, and last the heaviest used option with the unused ones."""
     assert len(used) > 1
-    ordered = sorted(used, key=lambda option: weights.get(option, (0.0, 0)))
-    heaviest = ordered[-1]
+    heaviest = sorted(used, key=lambda option: weights.get(option, (0.0, 0)))[-1]
     unused = [option for option in options if option not in used]
-    if mode == "one-vs-rest":
-        first, rest = [heaviest], [option for option in options if option != heaviest]
-    elif mode == "unused-with-heaviest":
-        first, rest = [heaviest] + unused, [option for option in used if option != heaviest]
-    elif mode == "balanced":
-        groups: tuple[list[int], list[int]] = ([], [])
-        loads = [0.0, 0.0]
-        for option in reversed(ordered):
-            # the lighter group, the smaller among equals
-            index = min((0, 1), key=lambda i: (loads[i], len(groups[i])))
-            groups[index].append(option)
-            loads[index] += weights.get(option, (0.0, 0))[0]
-        groups[min((0, 1), key=lambda i: (loads[i], len(groups[i])))].extend(unused)
-        first, rest = groups
-    else:
-        raise AssertionError(mode)
-    return [sorted(rest), sorted(first)]
+    return [sorted(option for option in used if option != heaviest), sorted([heaviest] + unused)]
 
 
 def can_round(colored_mdp: paynt.colored_mdp.ColoredMdp, prop: Any) -> bool:
@@ -199,7 +177,7 @@ def split_parameter_space(
     task: paynt.task.SynthesisTask,
     node: paynt.synthesizer.search_node.SearchNode,
     order_children: bool = False,
-    binary: str | None = None,
+    binary: bool = False,
     score_factor: Callable[[int], float] | None = None,
 ) -> list[paynt.synthesizer.search_node.SearchNode]:
     """AR splitting step: pick a parameter to split node's parameter_space on and split its options into subspaces, wrapped as child search nodes.
@@ -208,8 +186,7 @@ def split_parameter_space(
     :param task: the SynthesisTask currently being solved (not read from colored_mdp -- it doesn't carry one)
     :param node: the SearchNode currently being split
     :param order_children: whether the child with the option the schedulers use most (see option_weights) comes last, to be explored first
-    :param binary: None to split the options the schedulers use one per child (and the others into one more), else always into two children, how is in
-        binary_suboptions
+    :param binary: split into two children (see binary_suboptions) rather than the options the schedulers use one per child (and the others into one more)
     :param score_factor: what the score of each parameter is multiplied by when the parameter to split on is chosen by the scores
     """
     mdp = node.mdp
@@ -251,9 +228,9 @@ def split_parameter_space(
         # it apart
         return node.split(*set_design_apart(colored_mdp, node, candidates[0] if candidates else None))
 
-    if len(used_options) > 1 and binary is not None:
+    if len(used_options) > 1 and binary:
         weights = summed_option_weights(colored_mdp, task, mdp, results, splitter)
-        suboptions = binary_suboptions(node.parameter_space.parameter_options(splitter), used_options, weights, binary)
+        suboptions = binary_suboptions(node.parameter_space.parameter_options(splitter), used_options, weights)
     else:
         if len(used_options) > 1:
             core_suboptions, other_suboptions = node.parameter_space.suboptions_enumerate(splitter, used_options)
@@ -284,19 +261,13 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
     order_children = True
     # skip a node whose parent's best case no longer beats the optimum, without checking it
     lazy_pruning = True
-    # with an objective, the order of the open nodes: "dfs" or "best-first" (see BestFirst), by the best case of the parent; without one, always depth first
+    # with an objective, the order of the open nodes: "dfs", or "best-first" (see BestFirst, synthesize_one_eagerly), which checks the children of a node as
+    # soon as it is explored, so that each one waits ordered by its own best case, and dives into them while they may reach the optimum; without one, always
+    # depth first
     search = "best-first"
-    # best-first: explore a child of the node split last before the best open node if it is within this fraction of the gap between the best open node and
-    # the optimum; a search without an optimum yet plunges
-    plunge = 1.0
-    # best-first: the key of an open node, "bound" (its best case, see objective_promise) or "estimate" (the value of its best design expected from that best
-    # case and the inconsistency of its scheduler, see estimate_children)
-    best_first_key = "bound"
-    # best-first: check the children of a node as soon as it is explored, so that each one waits ordered by its own best case rather than its parent's
-    eager_evaluation = True
-    # with an objective, split a node into two children rather than one per option the scheduler uses: None, "one-vs-rest", "unused-with-heaviest" or
-    # "balanced" (see binary_suboptions); without one, always one per option
-    binary_split: str | None = "unused-with-heaviest"
+    # with an objective, split a node into two children (see binary_suboptions) rather than one per option the scheduler uses; without one, always one per
+    # option
+    binary_split = True
     # with an objective, scale the score of each parameter by how much its splits lowered the best case so far, per unit of their score, against all splits
     # (see split_score_factor)
     learned_splitter = True
@@ -305,10 +276,6 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         super().__init__(colored_mdp, task)
         # what the heuristics did, for experiments
         self.search_counters: collections.Counter[str] = collections.Counter()
-        # best_first_key "estimate": per parameter (None: all of them), the sum and the number of the drops of the best case observed per share of its weight
-        # lost (see learn_pseudocost)
-        self.pseudocosts: dict[int | None, tuple[float, int]] = {}
-        self.estimate_time = 0.0
         # learned_splitter: per parameter (None: all of them), the sums of the drops of the best case its splits caused and of the scores they were chosen by,
         # and how many
         self.split_drops: dict[int | None, tuple[float, float, int]] = {}
@@ -625,7 +592,6 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
     def frontier(self) -> paynt.synthesizer.search_node.DepthFirst | paynt.synthesizer.search_node.BestFirst:
         """The open nodes of the search, in the order of the search strategy."""
         assert self.search in ("dfs", "best-first"), self.search
-        assert self.best_first_key in ("bound", "estimate"), self.best_first_key
         if self.search == "dfs" or self.task.specification.optimality is None:
             return paynt.synthesizer.search_node.DepthFirst()
         return paynt.synthesizer.search_node.BestFirst(self.objective_promise, self.objective_tolerance)
@@ -637,85 +603,14 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         return -float(value) if optimality.minimizing else float(value)
 
     def objective_promise(self, node: paynt.synthesizer.search_node.SearchNode) -> float:
-        """The key of an open node, signed so that higher is better: the best case of its parent, or with eager evaluation its own (the one its children
-        inherit); with best_first_key "estimate", the estimate of the value of its best design if there is one (see estimate_children); inf if unknown."""
+        """The key of an open node, signed so that higher is better: its own best case (the one its children inherit), inf if unknown."""
         optimality = self.task.specification.optimality
         assert optimality is not None
-        holder = node.children[0] if self.eager_evaluation and node.children else node
+        holder = node.children[0] if node.children else node
         bound = holder.parent_info.objective_bound if holder.parent_info is not None else None
         if bound is None or optimality.best_case_is_unknown(bound):
             return math.inf
-        if self.best_first_key == "estimate" and node.estimate is not None:
-            return node.estimate
         return self.signed(bound)
-
-    def pseudocost(self, parameter: int) -> float:
-        """The mean drop of the best case observed per share of the weight of parameter lost, the mean over every parameter if it has none yet, else 0."""
-        for key in (parameter, None):
-            total, count = self.pseudocosts.get(key, (0.0, 0))
-            if count > 0:
-                return total / count
-        return 0.0
-
-    def estimate_children(self, node: paynt.synthesizer.search_node.SearchNode, children: list[paynt.synthesizer.search_node.SearchNode]) -> None:
-        """Estimate the value of the best design of node and of each of its children (best_first_key "estimate"), as MILP solvers estimate a node by the
-        pseudocosts of its fractional variables.
-
-        A design keeps one option of each parameter the scheduler of the best case of node uses with several, which loses the weight (see option_weights) of
-        the others: the estimate is the best case less, for each such parameter, its pseudocost (see learn_pseudocost) times the share of its weight lost by
-        keeping its heaviest option, or for the parameter split on, the heaviest option the child keeps. The children learn what their checks tell about it.
-        Nothing is set if the best case is unknown or its scheduler cannot be read.
-        """
-        start = time.perf_counter()
-        optimality = self.task.specification.optimality
-        assert optimality is not None and node.analysis_result is not None
-        result = node.analysis_result.optimality_result
-        if not isinstance(result, paynt.specification.property_result.MdpOptimalityResult) or result.primary is None or result.primary_selection is None:
-            return
-        best_case = result.primary.optimistic_value
-        if best_case is None or optimality.best_case_is_unknown(best_case) or not can_round(self.colored_mdp, optimality):
-            return
-        bound = self.signed(best_case)
-        shares: dict[int, dict[int, float]] = {}
-        for parameter, weights in option_weights(self.colored_mdp, self.task, node.mdp, result).items():
-            total = sum(weight for weight, _ in weights.values())
-            if total > 0:
-                shares[parameter] = {option: weight / total for option, (weight, _) in weights.items()}
-        rounding_loss = {parameter: 1 - max(share.values()) for parameter, share in shares.items()}
-        node.estimate = bound - sum(self.pseudocost(parameter) * loss for parameter, loss in rounding_loss.items())
-        for child in children:
-            assert child.restrictions is not None
-            _, parameter, options = child.restrictions
-            if parameter in shares:
-                loss = 1 - max((shares[parameter].get(option, 0.0) for option in options), default=0.0)
-            else:
-                used = result.primary_selection[parameter]
-                loss = 0.0 if not used or any(option in options for option in used) else 1.0
-            child.estimate = node.estimate + self.pseudocost(parameter) * (rounding_loss.get(parameter, 0.0) - loss)
-            child.split_loss = (parameter, loss, bound)
-        self.estimate_time += time.perf_counter() - start
-
-    def learn_pseudocost(self, node: paynt.synthesizer.search_node.SearchNode) -> None:
-        """Learn from the best case of a node just checked how much the best case drops per share of the weight of the parameter split on lost (see
-        estimate_children)."""
-        if node.split_loss is None:
-            return
-        parameter, loss, parent_bound = node.split_loss
-        node.split_loss = None
-        optimality = self.task.specification.optimality
-        assert optimality is not None and node.analysis_result is not None
-        result = node.analysis_result.optimality_result
-        # a small share says little
-        if loss < 0.05 or not isinstance(result, paynt.specification.property_result.MdpOptimalityResult) or result.primary is None:
-            return
-        best_case = result.primary.optimistic_value
-        if best_case is None or optimality.best_case_is_unknown(best_case):
-            return
-        drop = max(parent_bound - self.signed(best_case), 0.0) / loss
-        for key in (parameter, None):
-            total, count = self.pseudocosts.get(key, (0.0, 0))
-            self.pseudocosts[key] = (total + drop, count + 1)
-        self.search_counters["pseudocost samples"] += 1
 
     def split_score_factor(self, parameter: int) -> float:
         """learned_splitter: the drop of the best case per unit of score of the splits of parameter, against that of all splits; 1 until it has 4."""
@@ -751,6 +646,8 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         self.search_counters["split drop samples"] += 1
 
     def objective_tolerance(self, best: float) -> float:
+        """How much less promising than the best open node a child of the node explored last may be to be explored first: as long as it may reach the
+        optimum."""
         optimality = self.task.specification.optimality
         assert optimality is not None
         if optimality.optimum is None:
@@ -759,7 +656,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         if not math.isfinite(best):
             return 0.0
         optimum = -float(optimality.optimum) if optimality.minimizing else float(optimality.optimum)
-        return self.plunge * max(best - optimum, 0.0)
+        return max(best - optimum, 0.0)
 
     def cannot_improve(self, node: paynt.synthesizer.search_node.SearchNode) -> bool:
         """Whether no design of the node can improve the optimum, by the best case it inherits (see ParentInfo.objective_bound)."""
@@ -771,9 +668,8 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
 
     def synthesize_one(self, node: paynt.synthesizer.search_node.SearchNode) -> paynt.parameter_space.parameter_space.ParameterSpace | None:
         nodes = self.frontier()
-        estimating = isinstance(nodes, paynt.synthesizer.search_node.BestFirst) and self.best_first_key == "estimate"
-        if isinstance(nodes, paynt.synthesizer.search_node.BestFirst) and self.eager_evaluation:
-            self.synthesize_one_eagerly(node, nodes, estimating)
+        if isinstance(nodes, paynt.synthesizer.search_node.BestFirst):
+            self.synthesize_one_eagerly(node, nodes)
         else:
             nodes.push([node])
             while nodes:
@@ -787,7 +683,6 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
                     continue
                 self.verify_parameter_space(node)
                 self.update_optimum(node)
-                self.learn_pseudocost(node)
                 self.learn_split(node)
                 if not self.task.specification.has_optimality and self.best_assignment is not None:
                     break
@@ -797,18 +692,13 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
                     self.explore(node.parameter_space)
                     continue
                 # undecided
-                children = self.split_undecided_space(node)
-                if estimating:
-                    self.estimate_children(node, children)
-                nodes.push(children)
+                nodes.push(self.split_undecided_space(node))
         self.search_counters["largest frontier"] = max(self.search_counters["largest frontier"], nodes.max_size)
-        if estimating:
-            self.search_counters["estimate ms"] = round(1000 * self.estimate_time)
         return self.best_assignment
 
-    def synthesize_one_eagerly(self, root: paynt.synthesizer.search_node.SearchNode, nodes: paynt.synthesizer.search_node.BestFirst, estimating: bool) -> None:
-        """synthesize_one with eager_evaluation: exploring a node checks all its children, and each one that is undecided is split right away and waits, with
-        its children, by its own best case (or estimate)."""
+    def synthesize_one_eagerly(self, root: paynt.synthesizer.search_node.SearchNode, nodes: paynt.synthesizer.search_node.BestFirst) -> None:
+        """synthesize_one of a best-first search: exploring a node checks all its children, and each one that is undecided is split right away and waits,
+        with its children, by its own best case."""
         pending = [root]
         while True:
             checked: list[paynt.synthesizer.search_node.SearchNode] = []
@@ -824,15 +714,12 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
                     continue
                 self.verify_parameter_space(node)
                 self.update_optimum(node)
-                self.learn_pseudocost(node)
                 self.learn_split(node)
                 assert node.analysis_result is not None
                 if node.analysis_result.can_improve is False:
                     self.explore(node.parameter_space)
                     continue
                 node.children = self.split_undecided_space(node)
-                if estimating:
-                    self.estimate_children(node, node.children)
                 for child in node.children:
                     child.park()
                 # the children's snapshot keeps the selected choices as their hint until the node leaves the dive (see BestFirst.push)
@@ -865,7 +752,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         objective = self.task.specification.optimality is not None
         score_factor = self.split_score_factor if self.learned_splitter and objective else None
         children = split_parameter_space(
-            self.colored_mdp, self.task, node, self.order_children and not objective, self.binary_split if objective else None, score_factor
+            self.colored_mdp, self.task, node, self.order_children and not objective, self.binary_split and objective, score_factor
         )
         self.search_counters["splits"] += 1
         self.search_counters["split children"] += len(children)

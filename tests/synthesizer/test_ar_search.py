@@ -21,21 +21,6 @@ import paynt.utils.timer
 from tests.helpers.engines import PLAIN, search
 from tests.helpers.models import get_sketch_paths, load_colored_mdp
 
-# best-first searches by an estimate, with eager evaluation or binary splits (see SynthesizerAR), each on top of plain AR; "default" is AR's defaults
-SEARCHES = {
-    name: PLAIN | settings
-    for name, settings in {
-        "estimate": {"search": "best-first", "plunge": 1.0, "best_first_key": "estimate"},
-        "eager": {"search": "best-first", "eager_evaluation": True},
-        "eager plunge": {"search": "best-first", "plunge": 1.0, "eager_evaluation": True},
-        "eager estimate": {"search": "best-first", "eager_evaluation": True, "best_first_key": "estimate", "lazy_pruning": True, "harmonization": True},
-        "binary": {"search": "best-first", "plunge": 1.0, "binary_split": "one-vs-rest"},
-        "eager binary": {"search": "best-first", "plunge": 1.0, "eager_evaluation": True, "binary_split": "one-vs-rest", "harmonization": True},
-        "eager unused-with-heaviest": {"search": "best-first", "plunge": 1.0, "eager_evaluation": True, "binary_split": "unused-with-heaviest"},
-        "eager balanced": {"search": "best-first", "eager_evaluation": True, "binary_split": "balanced", "lazy_pruning": True},
-        "learned": {"search": "best-first", "plunge": 1.0, "eager_evaluation": True, "learned_splitter": True, "harmonization": True},
-    }.items()
-} | {"default": {}}
 OBJECTIVES = [("tests/generic-maze", "sketch.props"), ("tests/time-energy", "optimality.props"), ("tests/pomdp-maze", "sketch.props")]
 
 
@@ -160,38 +145,30 @@ def run(project, settings, props_name="sketch.props"):
         return synthesizer, synthesizer.run()
 
 
-@pytest.mark.parametrize("settings", SEARCHES.values(), ids=SEARCHES.keys())
 @pytest.mark.parametrize("project, props_name", OBJECTIVES)
-def test_finds_the_optimum_of_the_depth_first_search(settings, project, props_name):
+def test_finds_the_optimum_of_the_plain_search(project, props_name):
     _, expected = run(project, PLAIN, props_name)
-    _, result = run(project, settings, props_name)
+    _, result = run(project, {}, props_name)
     assert result.value == pytest.approx(expected.value, rel=1e-3)
 
 
 # options 0-5, the scheduler uses 1-4
 WEIGHTS = {1: (0.4, 1), 2: (0.3, 1), 3: (0.2, 1), 4: (0.1, 1)}
-BINARY_SPLITS = {
-    "one-vs-rest": [[0, 2, 3, 4, 5], [1]],
-    "unused-with-heaviest": [[2, 3, 4], [0, 1, 5]],
-    "balanced": [[2, 3], [0, 1, 4, 5]],
-}
 
 
-@pytest.mark.parametrize("mode, expected", BINARY_SPLITS.items())
-def test_a_binary_split(mode, expected):
-    assert paynt.synthesizer.synthesizer_ar.binary_suboptions(list(range(6)), [1, 2, 3, 4], WEIGHTS, mode) == expected
+def test_a_binary_split_puts_the_heaviest_used_option_with_the_unused_ones():
+    assert paynt.synthesizer.synthesizer_ar.binary_suboptions(list(range(6)), [1, 2, 3, 4], WEIGHTS) == [[2, 3, 4], [0, 1, 5]]
 
 
-@pytest.mark.parametrize("mode", BINARY_SPLITS)
 @pytest.mark.parametrize("used, weights", [([3, 1], {}), ([0, 1, 2, 3, 4, 5], {}), ([4, 2, 1], WEIGHTS), ([1, 2, 3, 4], WEIGHTS)])
-def test_both_children_of_a_binary_split_leave_out_a_used_option(mode, used, weights):
-    rest, first = paynt.synthesizer.synthesizer_ar.binary_suboptions(list(range(6)), used, weights, mode)
+def test_both_children_of_a_binary_split_leave_out_a_used_option(used, weights):
+    rest, first = paynt.synthesizer.synthesizer_ar.binary_suboptions(list(range(6)), used, weights)
     assert sorted(rest + first) == list(range(6))
     assert not set(used) <= set(rest) and not set(used) <= set(first)
 
 
 def test_a_binary_search_splits_into_two():
-    synthesizer, _ = run("tests/pomdp-maze", SEARCHES["eager binary"])
+    synthesizer, _ = run("tests/pomdp-maze", {})
     assert synthesizer.search_counters["split children"] == 2 * synthesizer.search_counters["splits"] > 0
 
 
@@ -221,7 +198,7 @@ def test_the_learned_splitter_ignores_an_infinite_best_case():
 
 
 def test_the_learned_splitter_learns_from_the_splits():
-    synthesizer, _ = run("tests/generic-maze", SEARCHES["learned"])
+    synthesizer, _ = run("tests/generic-maze", {})
     assert synthesizer.search_counters["split drop samples"] > 0
 
 
@@ -244,18 +221,12 @@ def test_the_only_constraint_without_an_objective_is_not_checked_in_the_worst_ca
     assert len(directions) > 1 and not any(directions)
 
 
-def test_the_estimate_learns_from_the_splits():
-    synthesizer, _ = run("tests/generic-maze", SEARCHES["estimate"])
-    assert synthesizer.search_counters["pseudocost samples"] > 0
-    assert synthesizer.pseudocost(0) >= 0
-
-
 @pytest.mark.parametrize("checks", range(1, 8))
 def test_the_bounds_of_a_stopped_eager_search_enclose_the_optimum(checks, monkeypatch):
     _, finished = run("tests/generic-maze", {})
     counter = itertools.count()
     monkeypatch.setattr(paynt.utils.timer.GlobalTimer, "time_limit_reached", classmethod(lambda cls: next(counter) >= checks))
-    _, result = run("tests/generic-maze", SEARCHES["eager estimate"])
+    _, result = run("tests/generic-maze", {})
     if result.stopped_by is not None:
         bounds = result.optimum_bounds
         assert bounds.lower is not None and bounds.lower <= finished.value + 1e-6
