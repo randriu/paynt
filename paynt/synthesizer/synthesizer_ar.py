@@ -159,8 +159,8 @@ def summed_option_weights(
 
 
 def binary_suboptions(options: list[int], used: list[int], weights: dict[int, tuple[float, int]]) -> list[list[int]]:
-    """Two suboptions of a parameter with these options, of which the schedulers use several (with these weights, see option_weights): the other used
-    options, and last the heaviest used option with the unused ones."""
+    """Two suboptions of a parameter with these options, of which the schedulers use several (with these weights, see option_weights): the other used options,
+    and last the heaviest used option with the unused ones."""
     assert len(used) > 1
     heaviest = sorted(used, key=lambda option: weights.get(option, (0.0, 0)))[-1]
     unused = [option for option in options if option not in used]
@@ -265,6 +265,8 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
     # soon as it is explored, so that each one waits ordered by its own best case, and dives into them while they may reach the optimum; without one, always
     # depth first
     search = "best-first"
+    # best-first: with this many open nodes, always dive into the children of the node explored last (see BestFirst)
+    max_open_nodes = 100000
     # with an objective, split a node into two children (see binary_suboptions) rather than one per option the scheduler uses; without one, always one per
     # option
     binary_split = True
@@ -594,7 +596,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         assert self.search in ("dfs", "best-first"), self.search
         if self.search == "dfs" or self.task.specification.optimality is None:
             return paynt.synthesizer.search_node.DepthFirst()
-        return paynt.synthesizer.search_node.BestFirst(self.objective_promise, self.objective_tolerance)
+        return paynt.synthesizer.search_node.BestFirst(self.objective_promise, self.objective_tolerance, self.max_open_nodes)
 
     def signed(self, value: Any) -> float:
         """A value of the objective, signed so that higher is better."""
@@ -697,8 +699,8 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         return self.best_assignment
 
     def synthesize_one_eagerly(self, root: paynt.synthesizer.search_node.SearchNode, nodes: paynt.synthesizer.search_node.BestFirst) -> None:
-        """synthesize_one of a best-first search: exploring a node checks all its children, and each one that is undecided is split right away and waits,
-        with its children, by its own best case."""
+        """synthesize_one of a best-first search: exploring a node checks all its children, and each one that is undecided is split right away and waits, with
+        its children, by its own best case."""
         pending = [root]
         while True:
             checked: list[paynt.synthesizer.search_node.SearchNode] = []
