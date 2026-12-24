@@ -4,9 +4,11 @@ import pytest
 
 import paynt.mdp_family.robust
 import paynt.parser.sketch
+import paynt.specification.property
 import paynt.synthesizer.forall
 import paynt.synthesizer.synthesizer
 import paynt.synthesizer.synthesizer_ar
+import paynt.synthesizer.synthesizer_ar_robust
 
 from tests.helpers.models import load_colored_mdp, load_sketch
 
@@ -164,3 +166,39 @@ class TestAMemberThatMissesTheTarget:
         assert result.success is success
         if value is not None:
             assert result.value == pytest.approx(value)
+
+
+class TestRobustAr:
+    def test_a_family_gets_the_ar_that_checks_environments(self, mdp_family_rocks_4_2):
+        colored_mdp = paynt.mdp_family.robust.robust_colored_mdp(mdp_family_rocks_4_2.colored_mdp)
+        synthesizer = paynt.synthesizer.synthesizer.Synthesizer.for_method(colored_mdp, mdp_family_rocks_4_2.task, "ar")
+        assert type(synthesizer) is paynt.synthesizer.synthesizer_ar_robust.SynthesizerARRobust
+
+    def test_a_game_keeps_its_bound(self, posmg_test_game):
+        synthesizer = paynt.synthesizer.synthesizer.Synthesizer.for_method(posmg_test_game.colored_mdp, posmg_test_game.task, "ar")
+        assert type(synthesizer) is paynt.synthesizer.synthesizer_ar.SynthesizerAR
+
+    def test_it_finds_the_robust_policy(self, mdp_family_rocks_4_2):
+        colored_mdp = paynt.mdp_family.robust.robust_colored_mdp(mdp_family_rocks_4_2.colored_mdp)
+        synthesizer = paynt.synthesizer.synthesizer.Synthesizer.for_method(colored_mdp, mdp_family_rocks_4_2.task, "ar")
+        assert synthesizer.run().success
+        # the environments that made a candidate fail, the first one included
+        assert len(synthesizer.environments) > 1
+
+
+class TestPolicyIterationFallback:
+    def test_a_check_stopped_at_the_iteration_cap_is_done_again(self, pomdp_maze):
+        colored_mdp = pomdp_maze.colored_mdp
+        mdp, _choices = colored_mdp.build(colored_mdp.parameter_space)
+        prop = pomdp_maze.task.specification.optimality
+        exact = mdp.model_check_property(prop).value
+        min_max = paynt.specification.property.Property.environment.solver().min_max()
+        cap = min_max.maximal_number_of_iterations
+        min_max.maximal_number_of_iterations = 1
+        try:
+            capped = mdp.model_check_property(prop)
+            again = paynt.synthesizer.forall.check_by_policy_iteration_if_capped(mdp, prop)
+        finally:
+            min_max.maximal_number_of_iterations = cap
+        assert capped.bounds.stopped_by_cap and capped.value != pytest.approx(exact, rel=1e-3)
+        assert again.value == pytest.approx(exact, rel=1e-3)

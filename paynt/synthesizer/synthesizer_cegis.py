@@ -129,8 +129,8 @@ class SynthesizerCEGIS(paynt.synthesizer.synthesizer.Synthesizer):
             return [], accepting_assignment
 
         existential = paynt.synthesizer.forall.existential_parameters(self.colored_mdp)
-        if design_result.result is None:
-            # it gets stuck in some environment: rule out this design alone
+        if design_result.result is None or design_result.unsettled:
+            # it gets stuck in some environment, or the member it fails for is no counterexample: rule out this design alone
             return [existential], None
         conflicts = []
         for request in self.collect_conflict_requests(node, design_result.result):

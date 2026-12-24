@@ -9,6 +9,7 @@ import paynt.mdp_family
 import paynt.pomdp
 import paynt.synthesizer.smpmc
 import paynt.synthesizer.synthesizer_ar
+import paynt.synthesizer.synthesizer_ar_robust
 import paynt.synthesizer.synthesizer_cegis
 import paynt.synthesizer.synthesizer_hybrid
 import paynt.synthesizer.synthesizer_onebyone
@@ -21,7 +22,7 @@ CASES = [
     ("tests/decpomdp-dectiger", "dectiger.dpomdp", "ar", True, False, paynt.pomdp.decpomdp.DecPomdpSynthesizer),
     ("tests/posmg-test-game", "sketch.templ", "ar", True, False, paynt.pomdp.posmg.PosmgSynthesizer),
     ("tests/mdp-family-rocks-4-2", "sketch.templ", "onebyone", False, False, paynt.synthesizer.synthesizer_onebyone.SynthesizerOneByOne),
-    ("tests/mdp-family-rocks-4-2", "sketch.templ", "ar", False, False, paynt.synthesizer.synthesizer_ar.SynthesizerAR),
+    ("tests/mdp-family-rocks-4-2", "sketch.templ", "ar", False, False, paynt.synthesizer.synthesizer_ar_robust.SynthesizerARRobust),
     ("tests/dt-orchard", "sketch.templ", "ar", False, False, paynt.dt.DtSynthesizer),
     ("tests/dt-orchard", "sketch.templ", "ar", False, True, paynt.dt.dtnest.DtNest),
 ]
@@ -50,8 +51,7 @@ def test_a_family_gets_the_policy_tree_when_asked():
 def test_a_family_gets_one_policy_for_every_environment():
     factory, task = load_sketch("tests/mdp-family-rocks-4-2")
     synthesizer = paynt.api.get_synthesizer(factory, task)
-    # SMPMC by default, see default_engine
-    assert type(synthesizer) is paynt.synthesizer.smpmc.SynthesizerSMPMC
+    assert type(synthesizer) is paynt.synthesizer.synthesizer_ar_robust.SynthesizerARRobust
     assert synthesizer.colored_mdp.forall_parameters == [0, 1, 2, 3]
 
 

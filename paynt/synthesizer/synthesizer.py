@@ -45,6 +45,7 @@ class Synthesizer:
         # hiding imports here to avoid mutual top-level imports
         import paynt.synthesizer.synthesizer_onebyone
         import paynt.synthesizer.synthesizer_ar
+        import paynt.synthesizer.synthesizer_ar_robust
         import paynt.synthesizer.synthesizer_cegis
         import paynt.synthesizer.synthesizer_hybrid
         import paynt.synthesizer.smpmc
@@ -64,6 +65,9 @@ class Synthesizer:
         if method == "onebyone":
             return paynt.synthesizer.synthesizer_onebyone.SynthesizerOneByOne(colored_mdp, task)
         if method == "ar":
+            if colored_mdp.forall_parameters and colored_mdp.feature_kind != "posmg":
+                # a game's opponent is bounded by the game instead, see SynthesizerAR.check_specification
+                return paynt.synthesizer.synthesizer_ar_robust.SynthesizerARRobust(colored_mdp, task)
             return paynt.synthesizer.synthesizer_ar.SynthesizerAR(colored_mdp, task)
         if method == "cegis":
             return paynt.synthesizer.synthesizer_cegis.SynthesizerCEGIS(colored_mdp, task)

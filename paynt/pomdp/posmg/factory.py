@@ -176,5 +176,5 @@ class PosmgColoredMdpFactory:
         colored_mdp = paynt.colored_mdp.ColoredMdp(underlying_mdp, parameter_space, coloring, self.use_exact, feature_kind="posmg")
         # the optimizing player's FSC must work against every choice of the others
         colored_mdp.forall_parameters = opponent_parameters
-        colored_mdp.feature_info = PosmgInfo(posmg_manager=self.posmg_manager, posmg=self.posmg)
+        colored_mdp.feature_info = PosmgInfo(posmg_manager=self.posmg_manager)
         return colored_mdp

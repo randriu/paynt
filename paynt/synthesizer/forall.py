@@ -112,6 +112,35 @@ class Stopped(Exception):
 
 
 @contextlib.contextmanager
+def policy_iteration() -> Generator[None]:
+    """Solve MDPs by policy iteration, for a check that value iteration stopped at the iteration cap (Property.max_minmax_iterations)."""
+    environment = paynt.specification.property.Property.environment
+    assert environment is not None, "Property.initialize must be called before model checking"
+    solver = environment.solver()
+    min_max = solver.min_max()
+    method, cap, linear = min_max.method, min_max.maximal_number_of_iterations, solver.get_linear_equation_solver_type()
+    min_max.method = stormpy.environments.MinMaxMethod.POLICY_ITERATION
+    # it improves the policy far fewer times than value iteration iterates (see SMPMC's ColoredMdpTheory._pi_environment)
+    min_max.maximal_number_of_iterations = paynt.specification.property.Property.max_minmax_iterations
+    # each policy solved directly (SparseLU, as in sound mode): an iterative solver may not converge on the chains that stopped value iteration either
+    solver.set_linear_equation_solver_type(stormpy.environments.EquationSolverType.EIGEN)
+    try:
+        yield
+    finally:
+        min_max.method, min_max.maximal_number_of_iterations = method, cap
+        solver.set_linear_equation_solver_type(linear)
+
+
+def check_by_policy_iteration_if_capped(model: Any, prop: paynt.specification.property.Property, alt: bool = False) -> Any:
+    """model.model_check_property, again by policy iteration if value iteration stopped at the iteration cap, which can leave a value far off."""
+    result = model.model_check_property(prop, alt=alt)
+    if result.bounds.stopped_by_cap and not paynt.specification.property.Property.sound:
+        with policy_iteration():
+            result = model.model_check_property(prop, alt=alt)
+    return result
+
+
+@contextlib.contextmanager
 def _quiet() -> Generator[None]:
     """Keep the search for a member of a design from logging what it found: it is part of checking the design."""
     search_logger = logging.getLogger("paynt.synthesizer.synthesizer")
@@ -138,6 +167,9 @@ class DesignResult:
         self.worst: dict[int, tuple[paynt.specification.property.Property, Any]] = {}
         # property index -> the member (a full assignment) that attains its worst case
         self.members: dict[int, paynt.parameter_space.parameter_space.ParameterSpace] = {}
+        # whether a member that the search found to violate a constraint does not violate it on its own: the design counts as not admissible, though the
+        # member is no counterexample
+        self.unsettled = False
 
     def accepting(self, specification: paynt.specification.property.Specification) -> tuple[bool | None, Any]:
         """See SpecificationResult.accepting_dtmc: whether the design is admissible, and its value of the objective if it improves on the optimum."""
@@ -211,12 +243,12 @@ class ForallChecker:
         design_result.mdp = mdp
 
         def worst_case(index: int, prop: paynt.specification.property.Property) -> Any:
-            result = mdp.model_check_property(prop, alt=True)
+            result = check_by_policy_iteration_if_capped(mdp, prop, alt=True)
             design_result.worst[index] = (prop, result)
             reaching = reaching_property(prop)
             if reaching is not None and prop.maximizing and result.value != math.inf:
                 # the least reward is finite even if some member misses the target, whose reward is infinite
-                missing = mdp.model_check_property(reaching, alt=True)
+                missing = check_by_policy_iteration_if_capped(mdp, reaching, alt=True)
                 if missing.sat is False:
                     design_result.worst[index] = (reaching, missing)
                     return paynt.specification.property_result.PropertyResult(prop, missing.result, math.inf)
@@ -250,7 +282,13 @@ class ForallChecker:
                     # every member satisfies it, though its worst value is not known
                     return paynt.specification.property_result.PropertyResult(prop, None, None, sat=True)
             design_result.members[index] = member
-            return self.plain.build_assignment(member).model_check_property(prop)
+            result = self.plain.build_assignment(member).model_check_property(prop)
+            if index < len(specification.constraints) and reaching is None and result.sat is not False:
+                # the search found it to violate the constraint, its own Markov chain does not (within the precision of each): the design is not shown to
+                # satisfy it in every environment
+                design_result.unsettled = True
+                result.sat = False
+            return result
 
         results: list[Any] = [None for _ in specification.constraints]
         for index in constraint_indices:
@@ -268,38 +306,49 @@ class ForallChecker:
         self, design: paynt.parameter_space.parameter_space.ParameterSpace, prop: paynt.specification.property.Property
     ) -> paynt.parameter_space.parameter_space.ParameterSpace | None:
         """A member of the design that violates prop, by AR on its negation; None if there is none."""
-        import paynt.synthesizer.synthesizer_ar
-
         specification = paynt.specification.property.Specification([prop.negate()])
-        task = paynt.task.SynthesisTask.from_specification(specification, use_exact=self.task.use_exact)
-        synthesizer = paynt.synthesizer.synthesizer_ar.SynthesizerAR(self.plain, task)
-        with _quiet():
-            member = synthesizer.synthesize(design, print_stats=False)
-        self._count(synthesizer)
-        if synthesizer.stopped_by is not None:
-            raise Stopped(synthesizer.stopped_by)
-        return member
+        return self._search(design, paynt.task.SynthesisTask.from_specification(specification, use_exact=self.task.use_exact))
 
     def _worst_member(
         self, design: paynt.parameter_space.parameter_space.ParameterSpace, optimality: paynt.specification.property.OptimalityProperty
     ) -> paynt.parameter_space.parameter_space.ParameterSpace:
         """A member of the design with the worst value of the objective, by AR on the opposite objective; with relative error 0, as stopping early could
         overestimate the worst case."""
-        import paynt.synthesizer.synthesizer_ar
-
         opposite = optimality.negate()
         exact_opposite = paynt.specification.property.OptimalityProperty(opposite.property, 0, optimality.use_exact)
         exact_opposite.discount_factor_correction = opposite.discount_factor_correction
         specification = paynt.specification.property.Specification([exact_opposite])
-        task = paynt.task.SynthesisTask.from_specification(specification, use_exact=optimality.use_exact)
+        member = self._search(design, paynt.task.SynthesisTask.from_specification(specification, use_exact=optimality.use_exact))
+        # every member has a value, the worst one included
+        assert member is not None, f"no member of {design} has a value of {optimality}"
+        return member
+
+    def _search(
+        self, design: paynt.parameter_space.parameter_space.ParameterSpace, task: paynt.task.SynthesisTask
+    ) -> paynt.parameter_space.parameter_space.ParameterSpace | None:
+        """The member of the design that AR finds for the task.
+
+        A check that value iteration stopped at the iteration cap can be far off and send the search the wrong way, either way: then the search is repeated by
+        policy iteration.
+        """
+        capped = paynt.synthesizer.statistic.Statistic.mdp_checks_stopped_by_cap
+        member = self._run_ar(design, task)
+        if paynt.synthesizer.statistic.Statistic.mdp_checks_stopped_by_cap > capped:
+            with policy_iteration():
+                member = self._run_ar(design, task)
+        return member
+
+    def _run_ar(
+        self, design: paynt.parameter_space.parameter_space.ParameterSpace, task: paynt.task.SynthesisTask
+    ) -> paynt.parameter_space.parameter_space.ParameterSpace | None:
+        import paynt.synthesizer.synthesizer_ar
+
         synthesizer = paynt.synthesizer.synthesizer_ar.SynthesizerAR(self.plain, task)
         with _quiet():
             member = synthesizer.synthesize(design, print_stats=False)
         self._count(synthesizer)
         if synthesizer.stopped_by is not None:
             raise Stopped(synthesizer.stopped_by)
-        # every member has a value, the worst one included
-        assert member is not None, f"no member of {design} has a value of {optimality}"
         return member
 
     def _count(self, synthesizer: Any) -> None:

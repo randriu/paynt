@@ -21,8 +21,6 @@ class PosmgInfo:
     # needed by create_smg_from_mdp to recover each state's player index -- the coloring/parameter_space
     # alone don't carry this
     posmg_manager: Any
-    # the game the manager unfolds: the manager holds a C++ reference to it only, so it has to stay alive as long as the manager
-    posmg: Any = None
 
 
 def assignment_to_fsc(info: PosmgInfo, assignment: paynt.parameter_space.parameter_space.ParameterSpace) -> None:

@@ -10,7 +10,7 @@ from typing import Any
 
 from . import version
 
-__all__ = ["get_version", "get_synthesizer", "default_engine"]
+__all__ = ["get_version", "get_synthesizer"]
 
 
 def get_version() -> str:
@@ -18,16 +18,10 @@ def get_version() -> str:
     return version()
 
 
-def default_engine(feature_kind: str, policy_tree: bool = False) -> str:
-    """The engine used when none is given: AR, except for robust synthesis over a family of MDPs, where AR's bounds let the environment cooperate and SMPMC
-    decides the environment by a quantifier."""
-    return "smpmc" if feature_kind == "family" and not policy_tree else "ar"
-
-
 def get_synthesizer(
     colored_mdp_factory: Any,
     task: Any,
-    method: str | None = None,
+    method: str = "ar",
     fsc_synthesis: bool = False,
     storm_control: Any = None,
     dtnest: bool = False,
@@ -37,8 +31,7 @@ def get_synthesizer(
 
     :param colored_mdp_factory: the factory that produces the ColoredMdp to synthesize
     :param task: the SynthesisTask this run is solving
-    :param method: the engine that searches the colored MDPs ("onebyone"/"ar"/"cegis"/"hybrid"/"smpmc"), also inside a feature-specific driver; None for
-        the default, see default_engine
+    :param method: the engine that searches the colored MDPs ("onebyone"/"ar"/"cegis"/"hybrid"/"smpmc"), also inside a feature-specific driver
     :param fsc_synthesis: for FSC-unfolding features (POMDP/POSMG/Dec-POMDP), enable incremental FSC
         synthesis over increasing memory sizes rather than plain synthesis over the current unfolding
     :param storm_control: for POMDP with fsc_synthesis, an optional StormPOMDPControl to run SAYNT instead
@@ -52,8 +45,6 @@ def get_synthesizer(
     import paynt.utils.error_handling
 
     feature_kind = colored_mdp_factory.feature_kind
-    if method is None:
-        method = default_engine(feature_kind, policy_tree)
     if fsc_synthesis:
         paynt.utils.error_handling.require_sketch_kind("--fsc-synthesis", feature_kind, ("pomdp", "decpomdp", "posmg"))
     if storm_control is not None:

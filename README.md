@@ -76,7 +76,7 @@ where ``PROJECT`` is the path to the benchmark folder and the most important opt
 - ``--sketch SKETCH``: the file in the ``PROJECT`` folder containing the template description or a POMDP program [default: ``sketch.templ``]
 - ``--props PROPS``: the file in the ``PROJECT`` folder containing synthesis specification [default: ``sketch.props``]
 - ``--prop PROP``: the specification itself instead of a file, several properties separated by ``;``, e.g. ``--prop 'P>=0.9 [F "goal"]; Rmin=? [F "goal"]'``
-- ``--engine [onebyone|ar|cegis|hybrid|smpmc]``: the engine that searches the colored MDPs, also inside FSC, decision-tree and robust synthesis (``--method`` is its old name) [default: ``smpmc`` for an MDP sketch without ``--policy-tree``, else ``ar``]
+- ``--engine [onebyone|ar|cegis|hybrid|smpmc]``: the engine that searches the colored MDPs, also inside FSC, decision-tree and robust synthesis (``--method`` is its old name) [default: ``ar``]
 - ``--timeout INTEGER``: stops the synthesis after this many seconds
 - ``--forall REGEX``: the parameters whose names match are universally quantified: a design fixes the others and must satisfy the specification for every value of these, and its value is the worst over them (robust synthesis)
 

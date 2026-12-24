@@ -137,10 +137,10 @@ def setup_logger(log_path: str | None = None) -> list[logging.Handler]:
     "--method",
     "engine",
     type=click.Choice(["onebyone", "ar", "cegis", "hybrid", "smpmc"]),
-    default=None,
+    default="ar",
+    show_default=True,
     panel="Synthesis",
-    help="the engine that searches the colored MDPs, also inside FSC, decision-tree and robust synthesis (--method is its old name); "
-    "default: smpmc for an MDP sketch without --policy-tree, else ar",
+    help="the engine that searches the colored MDPs, also inside FSC, decision-tree and robust synthesis (--method is its old name)",
 )
 @click.option("--disable-expected-visits", is_flag=True, default=False, panel="Synthesis", help="do not compute expected visits for the splitting heuristic")
 @click.option(
@@ -203,7 +203,7 @@ def paynt_run(
     conditional_parameters: str,
     timeout: int | None,
     export: str | None,
-    engine: str | None,
+    engine: str,
     disable_expected_visits: bool,
     fsc_synthesis: bool,
     fsc_memory_size: int,
