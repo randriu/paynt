@@ -45,4 +45,5 @@ def general_colored_mdp(colored_mdp):
         colored_mdp.underlying_mdp, colored_mdp.parameter_space, general, colored_mdp.use_exact, feature_kind=colored_mdp.feature_kind
     )
     result.feature_info = colored_mdp.feature_info
+    result.forall_parameters = colored_mdp.forall_parameters
     return result

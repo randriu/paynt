@@ -10,7 +10,7 @@ Most folders mirror `paynt/`: `dt/`, `mdp_family/`, `model/`, `parameter_space/`
 |---|---|
 | `coloring/` | colorings: `Coloring`, `ColoringGeneral`, `ColoringBuilder`, custom and incomplete colorings, choice formulas |
 | `cli/` | the command line: in this process (`test_cli.py`, with the exports read back), or in a process of its own, so that a crash or an abort at exit fails one test |
-| `soundness/` | every engine against the reference answers, on tiny and on random sketches; known wrong answers are expected failures, so that a fix shows up |
+| `soundness/` | every engine against the reference answers, on tiny and on random sketches, also with universally quantified parameters (`test_random_robust.py`); known wrong answers are expected failures, so that a fix shows up |
 | `helpers/` | `models.py` loads the models of `models/`, `reference.py` model-checks every design of a tiny sketch on its own, `engines.py` runs every engine and compares it with that, `formulas.py` makes random coloring formulas, `storm_bugs.py` marks the tests that Storm's bugs make fail |
 | `performance/` | larger benchmarks, run by hand, not by pytest |
 
@@ -36,14 +36,14 @@ The models in `models/tests`. "Designs" is the size of the parameter space.
 | `conditional` | DTMC sketches, a POMDP (`pomdp.templ`) | 5 / 8; 5 / 9 (`undefined.templ`) | 1 / 2; 1 / 3 | `Pmax=? [F "goal" \|\| F "condition"]`; the others in `soundness/test_engines.py` and `utils/test_conditional.py` | conditional properties: a policy with memory does better than any design (`--conditional-parameters per-phase`), a design that never reaches the condition; `goal-first.templ` and `almost-sure-condition.templ` need Storm's fixes of a crash on a Markov chain and of a scheduler that does not attain the value; `threshold.templ` gets around Storm's threshold decision never finishing for a bound outside (0, 1); `initial-state-2.drn`: an MDP whose initial state is not state 0; `exact.templ`: a value Storm's bisection does not find exactly with a precision above 0; `two-holes.templ`: a node checked against the optimum found before; `pomdp.templ`: a POMDP whose policies do worse than the MDP's best scheduler |
 | `prob-goal` | DTMC sketch; `family.templ`: MDP family | 4 / 5; 3 / 6 | 1 / 2; 1 / 3 | `P>=0 [F "goal"]` | the prob0/prob1 constraint |
 | `mdp-family-avoid-8-2-easy` | MDP family | 21169 / 89776 | 6 / 3584 | `P>0.9` | policy trees, families in SMPMC, the coloring builder |
-| `mdp-family-rocks-4-2` | MDP family | 162 / 594 | 4 / 81 | `P>=1`; `max.props`: `Pmax` | robust SMPMC |
-| `mdp-family-correlated` | MDP family | 4 / 8 | 1 / 2 | `Pmax`; `min.props`: `Pmin` | robust optimality |
+| `mdp-family-rocks-4-2` | MDP family | 162 / 594 | 4 / 81 | `P>=1`; `max.props`: `Pmax` | robust synthesis |
+| `mdp-family-correlated` | MDP family | 4 / 8 | 1 / 2 | `Pmax`; `min.props`: `Pmin` | robust optimality, with every engine |
 | `incomplete-two-targets` | MDP family, incomplete coloring | 3 / 4 | 1 / 2 | two `P>=1` constraints | incomplete colorings |
 | `pomdp-family-avoid-smaller` | POMDP family | 14941 / 35616 | 6 / 64 | `R{"rewardmodel_penalty"}min` | POMDP families |
 | `pomdp-maze` | POMDP | 15 / 57 | 7 / 16384 (memory 1) | `R{"steps"}min` | FSC synthesis |
 | `decpomdp-dectiger` | Dec-POMDP, Cassandra format | 11 / 91 | 6 / 729 | none: the discounted reward of the model | Dec-POMDPs |
 | `posmg-mec-test` | POSMG | 4 / 6 | 1 / 3 | `Pmax` | POSMG basics, no memory unfolding |
-| `posmg-test-game` | POSMG | 8 / 14 | 3 / 8 | `Pmax` | memory unfolding |
+| `posmg-test-game` | POSMG | 8 / 14 | 3 / 8 | `Pmax` | memory unfolding, every engine against the opponent |
 | `dt-maze` | MDP | 15 / 67 | 1 / 7 | `R{"steps"}min` | decision trees, choice formulas |
 | `dt-orchard` | MDP | 6869 / 19349 | 1 / 7 | `Pmax` | decision trees, dtnest |
 
@@ -78,4 +78,4 @@ Where the answers the tests expect come from:
 
 ## Random sketches
 
-`soundness/test_random_sketches.py` runs every engine on 25 random sketches. More of them look for new bugs, e.g. `PAYNT_RANDOM_SKETCHES=1000 pytest tests/soundness/test_random_sketches.py -n auto` (3 minutes on 8 cores); `PAYNT_RANDOM_FIRST_SEED` picks other sketches. `mdp_family/test_random_families.py` does the same for the policy tree on 25 random MDP families (`PAYNT_RANDOM_FAMILIES`). The stable and latest CI run 500 new ones of each every time, starting from a seed given by the run number. A failure prints the sketch and its properties, and its test id is its seed; once reduced by hand, it becomes a model of `models/tests` with a case in `soundness/test_engines.py`.
+`soundness/test_random_sketches.py` runs every engine on 25 random sketches. More of them look for new bugs, e.g. `PAYNT_RANDOM_SKETCHES=1000 pytest tests/soundness/test_random_sketches.py -n auto` (3 minutes on 8 cores); `PAYNT_RANDOM_FIRST_SEED` picks other sketches. `soundness/test_random_robust.py` does the same with some holes universally quantified (the same variables). `mdp_family/test_random_families.py` does the same for the policy tree on 25 random MDP families (`PAYNT_RANDOM_FAMILIES`). The stable and latest CI run 500 new ones of each every time, starting from a seed given by the run number. A failure prints the sketch and its properties, and its test id is its seed; once reduced by hand, it becomes a model of `models/tests` with a case in `soundness/test_engines.py`.

@@ -15,7 +15,8 @@ class TestPosmgSynthesis:
         assignment_k1 = synthesizer.synthesize(synthesizer.colored_mdp.parameter_space, print_stats=False)
         optimum_k1 = synthesizer.task.specification.optimality.optimum
         assert optimum_k1 == pytest.approx(0.375, abs=1e-4)
-        assert str(assignment_k1) == "A(P0,O1,M0)=dbl, A(P0,O2,M0)=add, A(P1,S0,M0)=even"
+        # the opponent's parameters stay open: the FSC works against each of its choices
+        assert str(assignment_k1) == "A(P0,O1,M0)=dbl, A(P0,O2,M0)=add, A(P1,S0,M0): {odd,even}"
 
         synthesizer.colored_mdp = synthesizer.colored_mdp_factory.set_imperfect_memory_size(2)
         assignment_k2 = synthesizer.synthesize(synthesizer.colored_mdp.parameter_space, print_stats=False)
@@ -25,5 +26,5 @@ class TestPosmgSynthesis:
         assert str(assignment_k2) == (
             "A(P0,O1,M0)=dbl, A(P0,O1,M1)=add, M(P0,O1,M0)=1, M(P0,O1,M1)=0, "
             "A(P0,O2,M0)=add, A(P0,O2,M1)=add, M(P0,O2,M0)=1, M(P0,O2,M1)=1, "
-            "A(P1,S0,M0)=even, A(P1,S0,M1)=odd"
+            "A(P1,S0,M0): {odd,even}, A(P1,S0,M1): {odd,even}"
         )

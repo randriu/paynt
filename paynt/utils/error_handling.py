@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import itertools
 import json
 import re
 from collections.abc import Generator, Sequence
@@ -353,7 +354,7 @@ def require_no_maximizing_reward(specification: paynt.specification.property.Spe
     """Raise NotImplementedError if the specification maximizes a reward (an objective, or a constraint R>= or R>), which CEGIS, and hybrid with it, does not
     support."""
     if specification.contains_maximizing_reward_properties:
-        raise UnsupportedError("CEGIS (also inside hybrid) does not support maximizing reward properties; use --method ar, onebyone or smpmc")
+        raise UnsupportedError("CEGIS (also inside hybrid) does not support maximizing reward properties; use --engine ar, onebyone or smpmc")
 
 
 def require_floating_point(use_exact: bool, what: str, alternative: str = "") -> None:
@@ -411,6 +412,58 @@ def require_markov_chain_for_robust_search(model: paynt.model.model.Mdp, policy_
         )
 
 
+def require_robust_search_options(task: paynt.task.SynthesisTask, method: str, sound: bool) -> None:
+    """Raise NotImplementedError for what the engine `method` does not support with universally quantified parameters (robust synthesis)."""
+    what = "robust synthesis (universally quantified parameters)"
+    require_no_conditional(task.specification, what)
+    if task.constraint_name not in (None, "exists", "exists_forall"):
+        raise UnsupportedError(f"{what} does not support --constraint {task.constraint_name}")
+    if method != "smpmc":
+        require_unsound_mode(sound, f"{what} with engine {method!r}", "its worst cases are not certified by bounds", "use --engine smpmc")
+
+
+def require_robust_result_to_verify(verify_robust: bool, method: str, has_forall: bool) -> None:
+    """Raise ValueError for --smpmc-verify-robust where there is no robust result of SMPMC to verify."""
+    if verify_robust and (method != "smpmc" or not has_forall):
+        raise InvalidInputError(
+            "--smpmc-verify-robust verifies a robust result of SMPMC: it needs --engine smpmc and universally quantified parameters (see --forall)"
+        )
+
+
+def require_no_opponent(feature_kind: str) -> None:
+    """Raise ValueError for --forall on a game, whose opponent's parameters are the universally quantified ones."""
+    if feature_kind == "posmg":
+        raise InvalidInputError("--forall does not apply to a POSMG: the parameters of the opponent's choices are universally quantified already")
+
+
+def require_markov_chain_members(colored_mdp: paynt.colored_mdp.ColoredMdp) -> None:
+    """Raise NotImplementedError if some full assignment leaves a state several choices (an incomplete coloring, see ColoredMdp.build_assignment).
+
+    With universally quantified parameters, a design leaves the choices of the environment (or the opponent), which are checked in the worst case: a choice left
+    by no parameter would be neither the design's nor the environment's.
+    """
+    colors = colored_mdp.choice_colors()
+    row_groups = colored_mdp.underlying_mdp.nondeterministic_choice_indices
+    for state in range(colored_mdp.underlying_mdp.nr_states):
+        choices = range(row_groups[state], row_groups[state + 1])
+        if len(choices) < 2:
+            continue
+        # choices colored over the same parameters exclude each other unless colored identically, others unless they disagree on a parameter they share
+        state_colors = [dict(colors[choice]) for choice in choices]
+        if len({frozenset(color) for color in state_colors}) == 1:
+            compatible = len({tuple(sorted(color.items())) for color in state_colors}) < len(state_colors)
+        else:
+            compatible = any(
+                all(color2.get(parameter, option) == option for parameter, option in color1.items())
+                for color1, color2 in itertools.combinations(state_colors, 2)
+            )
+        if compatible:
+            raise UnsupportedError(
+                "robust synthesis (universally quantified parameters) does not support an incomplete coloring: some full parameter assignment leaves several "
+                f"choices in state {state}, which would be neither the design's nor the environment's"
+            )
+
+
 def require_pair_list_coloring(coloring: Any, what: str, alternative: str | None = None) -> None:
     """Raise NotImplementedError if coloring is a general coloring.
 
@@ -426,15 +479,46 @@ def require_pair_list_coloring(coloring: Any, what: str, alternative: str | None
 
 
 def require_supported_method(method: str, supported: Sequence[str], what: str) -> None:
-    """Raise ValueError unless method is one of those that `what` (a noun phrase, e.g. "decision-tree synthesis") can run."""
+    """Raise ValueError unless method is one of the engines that `what` (a noun phrase, e.g. "decision-tree synthesis") can run."""
     if method not in supported:
-        raise InvalidInputError(f"{what} supports method {' or '.join(repr(name) for name in supported)}, got {method!r}")
+        raise InvalidInputError(f"{what} supports engine {_one_of([repr(name) for name in supported])}, got {method!r}")
 
 
-def require_method_ar(method: str, what: str) -> None:
-    """Raise ValueError unless method is "ar", for what (a noun phrase, e.g. "--dtnest") that always searches with AR over ColoringSmt."""
+def require_method_ar(method: str, what: str, reason: str) -> None:
+    """Raise ValueError unless method is "ar", the only engine that what (a noun phrase, e.g. "mapping a scheduler to a tree") runs, for the given reason."""
     if method != "ar":
-        raise InvalidInputError(f"{what} does not support method {method!r}: it always uses AR over ColoringSmt, use method 'ar'")
+        raise InvalidInputError(f"{what} does not support engine {method!r}: {reason}; use --engine ar")
+
+
+#: how messages name each kind of sketch (ColoredMdp.feature_kind)
+SKETCH_KINDS = {
+    "generic": "a Markov chain sketch",
+    "dt": "an MDP without holes (decision-tree synthesis)",
+    "family": "an MDP sketch (a family of MDPs)",
+    "pomdp": "a POMDP",
+    "decpomdp": "a Dec-POMDP",
+    "posmg": "a POSMG",
+    "pomdp_family": "a POMDP sketch (a family of POMDPs)",
+}
+
+
+def require_sketch_kind(option: str, feature_kind: str, kinds: Sequence[str]) -> None:
+    """Raise ValueError if option, a command-line option that was given, does not apply to a sketch of feature_kind, only to those of the given kinds."""
+    if feature_kind not in kinds:
+        applies_to = _one_of([SKETCH_KINDS[kind] for kind in kinds])
+        raise InvalidInputError(f"{option} does not apply to {SKETCH_KINDS[feature_kind]}, only to {applies_to}")
+
+
+def _one_of(names: Sequence[str]) -> str:
+    """The names joined as "a, b or c"."""
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
+
+
+def require_no_custom_constraint(constraint_name: str | None, what: str) -> None:
+    """Raise NotImplementedError if a custom constraint (--constraint) other than the plain existential one is asked of what (a noun phrase), which has no way
+    to keep to it."""
+    if constraint_name not in (None, "exists"):
+        raise UnsupportedError(f"{what} does not support --constraint {constraint_name}; use --engine onebyone, cegis or smpmc")
 
 
 def require_unsound_mode(sound: bool, what: str, reason: str, alternative: str | None = None) -> None:

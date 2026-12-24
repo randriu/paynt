@@ -73,10 +73,12 @@ class TestApiRouting:
         assert isinstance(synthesizer, paynt.dt.synthesizer.DtSynthesizer)
         assert synthesizer.method == "smpmc"
 
-    def test_dtnest_rejects_method_smpmc(self):
+    def test_dtnest_searches_subtrees_with_the_engine(self):
         factory, task = load_sketch("tests/dt-orchard")
-        with pytest.raises(ValueError, match="dtnest"):
-            paynt.api.get_synthesizer(factory, task, method="smpmc", dtnest=True)
+        synthesizer = paynt.api.get_synthesizer(factory, task, method="smpmc", dtnest=True)
+        assert synthesizer.subtree_method == "smpmc"
+        # its own tree stays over AR's coloring
+        assert synthesizer.method == "ar"
 
     def test_dtnest_with_the_default_method_routes_to_dtnest(self):
         factory, task = load_sketch("tests/dt-orchard", task_kwargs={"tree_depth": 0})
@@ -89,17 +91,17 @@ class TestApiRouting:
         """
         factory, task = load_sketch("tests/dt-orchard")
         factory.build_task.scheduler_path = "scheduler.json"
-        with pytest.raises(ValueError, match="mapping a scheduler to a tree does not support method 'smpmc'"):
+        with pytest.raises(ValueError, match="mapping a scheduler to a tree does not support engine 'smpmc'"):
             paynt.api.get_synthesizer(factory, task, method="smpmc")
         assert paynt.api.get_synthesizer(factory, task, method="ar").method == "ar"
 
-    def test_a_generic_method_on_a_dt_sketch_is_rejected_with_a_clear_error(self):
+    def test_hybrid_on_a_dt_sketch_is_rejected_with_a_clear_error(self):
         factory, task = load_sketch("tests/dt-orchard")
-        with pytest.raises(ValueError, match="decision-tree synthesis supports"):
-            paynt.api.get_synthesizer(factory, task, method="onebyone")
+        with pytest.raises(ValueError, match="decision-tree synthesis supports engine 'onebyone', 'ar', 'cegis' or 'smpmc', got 'hybrid'"):
+            paynt.api.get_synthesizer(factory, task, method="hybrid")
 
     def test_default_method_ar_is_unaffected(self):
-        """get_synthesizer's default routing for "dt" (no explicit --method) builds a ColoringSmt-backed DtSynthesizer."""
+        """get_synthesizer's default routing for "dt" (no explicit --engine) builds a ColoringSmt-backed DtSynthesizer."""
         factory, task = load_sketch("tests/dt-orchard")
         synthesizer = paynt.api.get_synthesizer(factory, task)
         assert isinstance(synthesizer, paynt.dt.synthesizer.DtSynthesizer)
@@ -231,20 +233,14 @@ class TestDtSynthesizerRun:
 class TestInnerEngineFactory:
     def test_every_supported_method_builds_its_engine_over_its_own_coloring(self):
         factory, task = load_sketch("tests/dt-orchard")
-        assert paynt.dt._utils.DT_INNER_METHODS == ("ar", "smpmc")
+        assert paynt.dt._utils.DT_INNER_METHODS == ("onebyone", "ar", "cegis", "smpmc")
         ar = paynt.dt._utils.make_inner_synthesizer("ar", factory.reset_tree(0), task)
         assert isinstance(ar, paynt.dt.synthesizer_ar_dt.SynthesizerARDt)
         assert type(ar.colored_mdp.coloring).__name__ == "ColoringSmt"
-        smpmc = paynt.dt._utils.make_inner_synthesizer("smpmc", factory.reset_tree(0, general=True), task)
-        assert isinstance(smpmc, paynt.synthesizer.smpmc.SynthesizerSMPMC)
-        assert type(smpmc.colored_mdp.coloring).__name__ == "ColoringGeneral"
-
-    def test_a_method_listed_but_not_built_is_a_bug_and_says_so(self, monkeypatch):
-        """DT_INNER_METHODS and make_inner_synthesizer have to be extended together."""
-        factory, task = load_sketch("tests/dt-orchard")
-        monkeypatch.setattr(paynt.dt._utils, "DT_INNER_METHODS", (*paynt.dt._utils.DT_INNER_METHODS, "cegis"))
-        with pytest.raises(AssertionError, match="DT_INNER_METHODS has a method that make_inner_synthesizer does not build: 'cegis'"):
-            paynt.dt._utils.make_inner_synthesizer("cegis", factory.reset_tree(0), task)
+        for method in ("onebyone", "cegis", "smpmc"):
+            engine = paynt.dt._utils.make_inner_synthesizer(method, factory.reset_tree(0, general=True), task)
+            assert type(engine.colored_mdp.coloring).__name__ == "ColoringGeneral"
+        assert isinstance(engine, paynt.synthesizer.smpmc.SynthesizerSMPMC)
 
 
 class TestConflictsOnTrees:
@@ -318,13 +314,13 @@ class TestMapScheduler:
         assert not map_optimal_scheduler(project, max_depth).success
 
     def test_method_smpmc_is_refused(self):
-        with pytest.raises(ValueError, match="mapping a scheduler to a tree does not support method 'smpmc'"):
+        with pytest.raises(ValueError, match="mapping a scheduler to a tree does not support engine 'smpmc'"):
             map_optimal_scheduler("tests/dt-maze", 4, "smpmc")
 
     def test_the_method_is_checked(self):
         factory, task = load_sketch("tests/dt-maze")
         with pytest.raises(ValueError, match="decision-tree synthesis supports"):
-            paynt.dt.synthesizer.DtSynthesizer(factory, task, method="onebyone")
+            paynt.dt.synthesizer.DtSynthesizer(factory, task, method="hybrid")
 
 
 class TestLibraryEntryPointTakesTheMethod:
@@ -336,3 +332,25 @@ class TestLibraryEntryPointTakesTheMethod:
         ar = paynt.dt.api.synthesize(factory, task, paynt.dt.task.DtTask(tree_depth=1), use_solver="dtpaynt")
         assert smpmc.success and ar.success
         assert smpmc.value == pytest.approx(ar.value, abs=1e-6)
+
+
+class TestEveryInnerEngine:
+    @pytest.mark.parametrize("method", paynt.dt._utils.DT_INNER_METHODS)
+    @pytest.mark.parametrize(("depth", "optimum"), [(0, 167.384615), (1, 114.807692)])
+    def test_the_engines_find_the_same_optimum(self, method, depth, optimum):
+        factory, task = load_sketch("tests/dt-maze", task_kwargs={"tree_depth": depth})
+        assert paynt.dt.synthesizer.DtSynthesizer(factory, task, method=method).run().value == pytest.approx(optimum, rel=1e-4)
+
+    @pytest.mark.parametrize("method", paynt.dt._utils.DT_INNER_METHODS)
+    def test_the_engines_enumerate_the_trees(self, method):
+        # each depth searched with nodes made by hand, see synthesize_tree_sequence, which reads the time limit of the run
+        paynt.utils.timer.GlobalTimer.start(None)
+        factory, task = load_sketch("tests/dt-maze", task_kwargs={"tree_depth": 1, "tree_enumeration": True})
+        assert paynt.dt.synthesizer.DtSynthesizer(factory, task, method=method).run().value == pytest.approx(114.807692, rel=1e-4)
+
+    @pytest.mark.parametrize("method", ["onebyone", "cegis", "smpmc"])
+    def test_dtnest_finds_the_tree_ar_does(self, method):
+        factory, task = load_sketch("tests/dt-maze")
+        expected = paynt.dt.dtnest.DtNest(factory, task).run().value
+        factory, task = load_sketch("tests/dt-maze")
+        assert paynt.dt.dtnest.DtNest(factory, task, method=method).run().value == pytest.approx(expected, rel=1e-4)

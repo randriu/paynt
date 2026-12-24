@@ -57,5 +57,5 @@ class TestExistsForallConstraint:
 
     def test_rejected_without_the_smpmc_theory(self):
         """CEGIS has no viable(...) predicate to quantify over: this must fail loudly, not degrade to a plain search."""
-        with pytest.raises(ValueError, match="--method smpmc"):
+        with pytest.raises(ValueError, match="--engine smpmc"):
             paynt.parameter_space.constraints.build_constraint("exists_forall").build(_context(forall_parameters=[0], with_viable=False))

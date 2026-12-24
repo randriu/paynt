@@ -7,6 +7,7 @@ import paynt.task
 import paynt.synthesizer.search_node
 import paynt.synthesizer.synthesizer
 import paynt.synthesizer.conflict_generator.auto
+import paynt.synthesizer.forall
 import paynt.parameter_space.parameter_space
 import paynt.parameter_space.smt
 import paynt.parameter_space.constraints
@@ -20,15 +21,15 @@ logger = logging.getLogger(__name__)
 class SynthesizerCEGIS(paynt.synthesizer.synthesizer.Synthesizer):
     def __init__(self, colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask):
         super().__init__(colored_mdp, task)
-        paynt.utils.error_handling.require_floating_point(task.use_exact, "CEGIS (also inside hybrid)", "use --method ar, onebyone or smpmc")
+        paynt.utils.error_handling.require_floating_point(task.use_exact, "CEGIS (also inside hybrid)", "use --engine ar, onebyone or smpmc")
         paynt.utils.error_handling.require_no_step_bounds(
             task.specification,
             "CEGIS (also inside hybrid)",
             "its counterexamples need an until or reachability formula without a step bound",
-            "use --method onebyone or smpmc",
+            "use --engine onebyone or smpmc",
         )
         paynt.utils.error_handling.require_no_conditional(
-            task.specification, "CEGIS (also inside hybrid)", "it has no counterexamples for them; use --method ar, onebyone or smpmc"
+            task.specification, "CEGIS (also inside hybrid)", "it has no counterexamples for them; use --engine ar, onebyone or smpmc"
         )
 
         # the DTMC conflict generator, or the MDP one for an assignment whose model still has nondeterminism
@@ -79,6 +80,8 @@ class SynthesizerCEGIS(paynt.synthesizer.synthesizer.Synthesizer):
         """
         assert node.mdp is not None, "analyzed parameter space does not have an associated underlying MDP"
         assert self.stat is not None
+        if self.forall is not None:
+            return self.analyze_design_cegis(node, assignment)
 
         try:
             dtmc = self.colored_mdp.build_assignment(assignment)
@@ -104,6 +107,46 @@ class SynthesizerCEGIS(paynt.synthesizer.synthesizer.Synthesizer):
         conflict_requests = self.collect_conflict_requests(node, result)
         conflicts = self.conflict_generator.construct_conflicts(node, assignment, dtmc, conflict_requests)
 
+        return conflicts, accepting_assignment
+
+    def analyze_design_cegis(
+        self, node: paynt.synthesizer.search_node.SearchNode, assignment: paynt.parameter_space.parameter_space.ParameterSpace
+    ) -> tuple[list[Any], paynt.parameter_space.parameter_space.ParameterSpace | None]:
+        """analyze_parameter_space_assignment_cegis for universally quantified parameters: the design of the assignment is checked in its worst case, and the
+        conflict of a property comes from the member that attains it -- any design that agrees with it on the existential parameters of the conflict does as
+        badly with the same values of the universally quantified ones."""
+        assert self.forall is not None
+        specification = self.task.specification
+        design = paynt.synthesizer.forall.design_of(self.colored_mdp, assignment, node.parameter_space)
+        design_result = self.forall.check(design, node.constraint_indices, short_evaluation=True, stat=self.stat)
+        accepting, improving_value = design_result.accepting(specification)
+        accepting_assignment = design if accepting else None
+        if improving_value is not None:
+            assert specification.optimality is not None
+            specification.optimality.update_optimum(improving_value)
+            self.best_assignment_value = improving_value
+        if accepting and not specification.can_be_improved():
+            return [], accepting_assignment
+
+        existential = paynt.synthesizer.forall.existential_parameters(self.colored_mdp)
+        if design_result.result is None:
+            # it gets stuck in some environment: rule out this design alone
+            return [existential], None
+        conflicts = []
+        for request in self.collect_conflict_requests(node, design_result.result):
+            index = request[0]
+            if index == len(specification.constraints) and design_result.result.optimality_result is None:
+                # the objective was not checked, as a constraint is violated
+                continue
+            member = self.forall.member(design, design_result, index)
+            if member is None:
+                continue
+            if self.colored_mdp.feature_kind == "posmg":
+                # Hybrid's bounds of a game hold against the opponent's best answer, so they do not bound the value of a member
+                request = (index, request[1], None)
+            dtmc = self.colored_mdp.build_assignment(member)
+            [conflict] = self.conflict_generator.construct_conflicts(node, member, dtmc, [request])
+            conflicts.append([parameter for parameter in conflict if parameter in existential])
         return conflicts, accepting_assignment
 
     def undecided_conflict(

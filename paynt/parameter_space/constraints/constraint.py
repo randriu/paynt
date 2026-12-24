@@ -67,7 +67,7 @@ class ConstraintContext:
         """
         if self.viable is None:
             raise paynt.utils.error_handling.InvalidInputError(
-                "this constraint requires the SMPMC engine (--method smpmc): it references the "
+                "this constraint requires the SMPMC engine (--engine smpmc): it references the "
                 "viable(...) predicate, which only SMPMC's theory-solver integration provides"
             )
         return self.viable

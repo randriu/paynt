@@ -98,7 +98,7 @@ def setup_logger(log_path: str | None = None) -> list[logging.Handler]:
     is_flag=True,
     default=False,
     panel="Synthesis",
-    help="use exact arithmetic, with --method ar, onebyone or smpmc (not for decision trees or MDP families with the policy tree)",
+    help="use exact arithmetic, with --engine ar, onebyone or smpmc (not for decision trees or MDP families with the policy tree)",
 )
 @click.option(
     "--sound",
@@ -133,15 +133,30 @@ def setup_logger(log_path: str | None = None) -> list[logging.Handler]:
 )
 @click.option("--timeout", type=int, panel="Synthesis", help="timeout (s)")
 @click.option(
-    "--method", type=click.Choice(["onebyone", "ar", "cegis", "hybrid", "smpmc"]), default="ar", show_default=True, panel="Synthesis", help="synthesis method"
+    "--engine",
+    "--method",
+    "engine",
+    type=click.Choice(["onebyone", "ar", "cegis", "hybrid", "smpmc"]),
+    default=None,
+    panel="Synthesis",
+    help="the engine that searches the colored MDPs, also inside FSC, decision-tree and robust synthesis (--method is its old name); "
+    "default: smpmc for an MDP sketch without --policy-tree, else ar",
 )
 @click.option("--disable-expected-visits", is_flag=True, default=False, panel="Synthesis", help="do not compute expected visits for the splitting heuristic")
 @click.option(
     "--constraint",
-    type=click.Choice(["exists", "exists_forall", "costs", "prob0", "prob1"]),
+    type=click.Choice(["exists", "costs", "prob0", "prob1"]),
     default=None,
     panel="Synthesis",
-    help="custom constraint over the parameter space (SMPMC and CEGIS); defaults to a plain existential search",
+    help="custom constraint over the parameter space (engines onebyone, cegis and smpmc); defaults to a plain existential search",
+)
+@click.option(
+    "--forall",
+    type=str,
+    default=None,
+    panel="Synthesis",
+    help="regex over parameter names selecting the universally quantified ones: a design fixes the others and must work for every value of these "
+    "(robust synthesis); for an MDP sketch, they are its parameters (the environment) unless given",
 )
 @click.option(
     "--costs-threshold", type=int, default=None, panel="Synthesis", help="threshold for --constraint costs (reads a sketch.costs file in the project)"
@@ -188,7 +203,7 @@ def paynt_run(
     conditional_parameters: str,
     timeout: int | None,
     export: str | None,
-    method: str,
+    engine: str | None,
     disable_expected_visits: bool,
     fsc_synthesis: bool,
     fsc_memory_size: int,
@@ -202,6 +217,7 @@ def paynt_run(
     unfold_strategy_storm: str,
     export_synthesis: str | None,
     mdp_discard_unreachable_choices: bool,
+    policy_tree: bool,
     tree_depth: int,
     tree_enumeration: bool,
     tree_map_scheduler: str | None,
@@ -212,7 +228,7 @@ def paynt_run(
     dtnest_error_threshold: float,
     constraint: str | None,
     costs_threshold: int | None,
-    smpmc_forall: str | None,
+    forall: str | None,
     smpmc_verify_robust: bool,
     profiling: bool,
 ) -> None:
@@ -249,7 +265,7 @@ def paynt_run(
         "constraint_name": constraint,
         "costs_threshold": costs_threshold,
         "costs_file_path": os.path.join(project, "sketch.costs"),
-        "forall_pattern": smpmc_forall,
+        "forall_pattern": forall,
         "verify_robust": smpmc_verify_robust,
         "conditional_parameters": conditional_parameters,
     }
@@ -277,7 +293,8 @@ def paynt_run(
             dtmc_precision=dtmc_precision,
             properties=prop,
         )
-        synthesizer = paynt.api.get_synthesizer(colored_mdp_factory, task, method, fsc_synthesis, storm_control, dtnest)
+        require_options_for_the_sketch(colored_mdp_factory.feature_kind)
+        synthesizer = paynt.api.get_synthesizer(colored_mdp_factory, task, engine, fsc_synthesis, storm_control, dtnest, policy_tree)
         # SAYNT does not stop at a first SIGINT, so it gets the usual one, which aborts at once
         with paynt.utils.timer.Interrupt.catching() if storm_control is None else contextlib.nullcontext():
             synthesizer.run(optimum_threshold)
@@ -290,6 +307,49 @@ def paynt_run(
     if interrupted:
         # the exit status of a program stopped by SIGINT, which tells a script that the search did not finish
         sys.exit(130)
+
+
+#: the options that apply to some kinds of sketch only (ColoredMdp.feature_kind)
+OPTIONS_FOR_SKETCH_KINDS = {
+    "forall": ("generic", "family"),
+    "fsc_memory_size": ("pomdp", "decpomdp", "posmg"),
+    "posterior_aware": ("pomdp",),
+    "mdp_discard_unreachable_choices": ("family",),
+    "tree_depth": ("dt",),
+    "tree_enumeration": ("dt",),
+    "tree_map_scheduler": ("dt",),
+    "add_dont_care_action": ("dt",),
+}
+
+#: the options that apply only together with another one, or with one of its values
+OPTIONS_FOR_OPTIONS: dict[str, tuple[str, Any]] = {
+    "storm_options": ("storm_pomdp", None),
+    "iterative_storm": ("storm_pomdp", None),
+    "get_storm_result": ("storm_pomdp", None),
+    "prune_storm": ("storm_pomdp", None),
+    "use_storm_cutoffs": ("storm_pomdp", None),
+    "unfold_strategy_storm": ("storm_pomdp", None),
+    "mdp_discard_unreachable_choices": ("policy_tree", None),
+    "dtnest_subtree_depth": ("dtnest", None),
+    "dtnest_error_threshold": ("dtnest", None),
+    "costs_threshold": ("constraint", "costs"),
+}
+
+
+def require_options_for_the_sketch(feature_kind: str) -> None:
+    """Stop at an option that was given but does not apply: to a sketch of this kind, or without the option it belongs to."""
+    context = get_current_context()
+    names = {param.name: param.opts[0] for param in context.command.params if param.name is not None}
+    given = {name for name in names if context.get_parameter_source(name) is not ParameterSource.DEFAULT}
+    for name, kinds in OPTIONS_FOR_SKETCH_KINDS.items():
+        if name in given:
+            paynt.utils.error_handling.require_sketch_kind(names[name], feature_kind, kinds)
+    for name, (needed, value) in OPTIONS_FOR_OPTIONS.items():
+        if name not in given:
+            continue
+        if needed not in given or (value is not None and context.params[needed] != value):
+            together = names[needed] if value is None else f"{names[needed]} {value}"
+            raise paynt.utils.error_handling.InvalidInputError(f"{names[name]} applies only together with {together}")
 
 
 @contextlib.contextmanager
