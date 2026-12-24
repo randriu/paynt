@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+import stormpy
 
 import paynt.colored_mdp
 import paynt.dt
@@ -90,6 +91,14 @@ class TestPomdp:
             str(tmp_path / "sketch.templ"), str(tmp_path / "sketch.props"), task_kwargs={"tree_depth": 0, "memory_size": 2}
         )
         assert sorted(variable.name for variable in factory.variables) == ["mem", "mem_", "phase"]
+
+    def test_a_pomdp_without_observation_valuations_is_refused(self, tmp_path):
+        """Dt-pomdp written as DRN, which keeps no observation valuations."""
+        pomdp_factory, _ = load_sketch("tests/dt-pomdp")
+        stormpy.io.export_to_drn(pomdp_factory.pomdp, str(tmp_path / "sketch.drn"))
+        (tmp_path / "sketch.props").write_text('Pmax=? [F "goal"]\n')
+        with pytest.raises(paynt.utils.error_handling.InvalidInputError, match="observation valuations"):
+            paynt.parser.sketch.Sketch.load_sketch(str(tmp_path / "sketch.drn"), str(tmp_path / "sketch.props"), task_kwargs={"tree_depth": 0})
 
     def test_a_scheduler_is_not_mapped_to_a_tree_with_memory(self):
         with pytest.raises(paynt.utils.error_handling.UnsupportedError, match="--tree-map-scheduler"):

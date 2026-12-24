@@ -432,8 +432,8 @@ def require_supported_method(method: str, supported: Sequence[str], what: str) -
 
 
 def require_mdp_for_dtnest(is_pomdp: bool) -> None:
-    """Raise NotImplementedError for dtnest on a POMDP: it takes the best scheduler of the MDP as the tree to approximate, which a tree over the observations
-    need not come close to."""
+    """Raise UnsupportedError for dtnest on a POMDP: it takes the best scheduler of the MDP as the tree to approximate, which a tree over the observations need
+    not come close to."""
     if is_pomdp:
         raise UnsupportedError(
             "dtnest does not support POMDPs: it accepts only trees close to the value of the best scheduler of the MDP, which a tree over the observations "
@@ -445,6 +445,21 @@ def require_pomdp_for_fsc_with_trees(is_pomdp: bool, fsc_with_trees: bool) -> No
     """Raise UnsupportedError for --fsc-with-trees on an MDP, which has no FSCs."""
     if fsc_with_trees and not is_pomdp:
         raise UnsupportedError("--fsc-with-trees synthesizes an FSC of a POMDP: use --tree-depth alone for an MDP")
+
+
+def require_observation_valuations(pomdp: Any) -> None:
+    """Raise InvalidInputError for a tree over a POMDP without observation valuations (a DRN model has none): the tree has nothing to read."""
+    if not pomdp.has_observation_valuations():
+        raise InvalidInputError(
+            "decision-tree synthesis of a POMDP reads its observation valuations, which this POMDP does not have (a DRN model has none): "
+            "give it as a PRISM program, or drop --tree-depth to synthesize an FSC"
+        )
+
+
+def require_no_tree_depth(tree_depth_given: bool, what: str) -> None:
+    """Raise UnsupportedError for --tree-depth on a model that decision-tree synthesis does not support, which would otherwise ignore it."""
+    if tree_depth_given:
+        raise UnsupportedError(f"decision-tree synthesis does not support {what}: drop --tree-depth to synthesize an FSC")
 
 
 def require_scheduler_mapping_without_memory(memory_size: int, scheduler_path: str | None) -> None:

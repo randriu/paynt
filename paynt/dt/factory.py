@@ -51,6 +51,7 @@ class DtColoredMdpFactory:
         fsc_with_trees = getattr(build_task, "fsc_with_trees", False)
         paynt.utils.error_handling.require_pomdp_for_fsc_with_trees(self.is_pomdp, fsc_with_trees)
         if self.is_pomdp:
+            paynt.utils.error_handling.require_observation_valuations(mdp)
             memory_size = getattr(build_task, "memory_size", 1)
             paynt.utils.error_handling.require_scheduler_mapping_without_memory(memory_size, getattr(build_task, "scheduler_path", None))
             mdp, valuations, self.pomdp_tree_info = pomdp_tree_model(mdp, memory_size)

@@ -14,7 +14,7 @@ import paynt.pomdp
 import paynt.pomdp.decpomdp
 import paynt.pomdp.posmg
 from paynt.parser.drn_parser import DrnParser
-from paynt.utils.error_handling import InvalidInputError, PayntError
+from paynt.utils.error_handling import InvalidInputError, PayntError, UnsupportedError
 
 from paynt.examples import paynt_models_dir
 
@@ -52,6 +52,10 @@ class TestSketch:
     def test_a_pomdp_gives_a_tree_factory_when_a_tree_depth_is_given(self, task_kwargs, factory_class):
         factory, _task = load_sketch("tests/dt-pomdp", task_kwargs=task_kwargs)
         assert type(factory) is factory_class
+
+    def test_a_posmg_refuses_a_tree_depth(self):
+        with pytest.raises(UnsupportedError, match="POSMGs"):
+            load_sketch("tests/posmg-test-game", task_kwargs={"tree_depth": 1})
 
 
 def test_a_cassandra_model_without_properties_keeps_the_relative_error():

@@ -214,6 +214,7 @@ class Sketch:
                 build_task = paynt.pomdp.task.PomdpTask(**_dataclass_task_kwargs(paynt.pomdp.task.PomdpTask, task_kwargs))
                 colored_mdp_factory = paynt.pomdp.decpomdp.DecPomdpColoredMdpFactory(decpomdp_manager, build_task, use_exact=use_exact)
             elif payntbind.synthesis.Posmg.is_instantiation(explicit_model):
+                paynt.utils.error_handling.require_no_tree_depth("tree_depth" in task_kwargs, "POSMGs")
                 build_task = paynt.pomdp.posmg.task.PosmgTask(**_dataclass_task_kwargs(paynt.pomdp.posmg.task.PosmgTask, task_kwargs))
                 colored_mdp_factory = paynt.pomdp.posmg.PosmgColoredMdpFactory(explicit_model, build_task, specification, use_exact=use_exact)
             elif not explicit_model.is_partially_observable or "tree_depth" in task_kwargs:
