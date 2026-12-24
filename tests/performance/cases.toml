@@ -126,25 +126,45 @@ args = ["--policy-tree"]
 expected = "satisfied 4451/4500 members"
 
 [[case]]
-name = "robust-obstacles-10-6-skip-easy"
+name = "robust-dpm-switch-q10"
+project = "dpm-switch-q10"
+expected = "feasible: no"
+
+[[case]]
+name = "robust-obstacles-8-6-skip"
+project = "obstacles-8-6-skip"
+expected = "feasible: no"
+
+[[case]]
+name = "robust-uav-roz"
+project = "uav-roz"
+expected = "feasible: no"
+
+[[case]]
+name = "robust-rover-1000"
+project = "rover-1000"
+expected = "feasible: no"
+
+[[case]]
+name = "robust-smpmc-obstacles-10-6-skip-easy"
 project = "obstacles-10-6-skip-easy"
 args = ["--engine", "smpmc"]
 expected = "feasible: yes"
 
 [[case]]
-name = "robust-obstacles-10-9-pull"
+name = "robust-smpmc-obstacles-10-9-pull"
 project = "obstacles-10-9-pull"
 args = ["--engine", "smpmc"]
 expected = "feasible: no"
 
 [[case]]
-name = "robust-dpm-switch-q10"
+name = "robust-smpmc-dpm-switch-q10"
 project = "dpm-switch-q10"
 args = ["--engine", "smpmc"]
 expected = "feasible: no"
 
 [[case]]
-name = "robust-rover-1000"
+name = "robust-smpmc-rover-1000"
 project = "rover-1000"
 args = ["--engine", "smpmc"]
 expected = "feasible: no"

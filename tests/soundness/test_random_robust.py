@@ -17,6 +17,7 @@ import paynt.synthesizer.synthesizer
 import paynt.utils.error_handling
 
 from tests.helpers.reference import Reference
+from tests.helpers.storm_bugs import xfail_random_path
 from tests.soundness.test_random_sketches import FIRST_SEED, SKETCHES, as_decimal, random_sketch, threshold
 
 ENGINES = ["onebyone", "ar", "cegis", "hybrid", "smpmc"]
@@ -24,6 +25,7 @@ ENGINES = ["onebyone", "ar", "cegis", "hybrid", "smpmc"]
 
 def random_robust_specification(rng, sketch_path):
     path = rng.choice(['F "goal"', '!"avoid" U "goal"'])
+    xfail_random_path(path)
     probabilities = [design.values[0] for design in Reference(sketch_path, [f"P=? [{path}]"]).designs] or [Fraction(0)]
     costs = [design.values[0] for design in Reference(sketch_path, ['R{"cost"}=? [F "goal"]']).designs]
     finite_costs = [cost for cost in costs if cost != math.inf] or [Fraction(0)]
