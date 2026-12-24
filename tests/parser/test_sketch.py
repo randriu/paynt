@@ -53,9 +53,12 @@ class TestSketch:
         factory, _task = load_sketch("tests/dt-pomdp", task_kwargs=task_kwargs)
         assert type(factory) is factory_class
 
-    def test_a_posmg_refuses_a_tree_depth(self):
-        with pytest.raises(UnsupportedError, match="POSMGs"):
-            load_sketch("tests/posmg-test-game", task_kwargs={"tree_depth": 1})
+    @pytest.mark.parametrize(
+        ("project", "sketch_name", "kind"), [("tests/posmg-test-game", "sketch.templ", "POSMGs"), ("tests/decpomdp-dectiger", "dectiger.dpomdp", "Dec-POMDPs")]
+    )
+    def test_a_game_or_a_decpomdp_refuses_a_tree_depth(self, project, sketch_name, kind):
+        with pytest.raises(UnsupportedError, match=kind):
+            load_sketch(project, sketch_name=sketch_name, task_kwargs={"tree_depth": 1})
 
 
 def test_a_cassandra_model_without_properties_keeps_the_relative_error():
