@@ -11,6 +11,7 @@ import paynt.dt
 import paynt.mdp_family
 import paynt.parser.sketch as sketch
 from paynt.utils.error_handling import InvalidInputError
+from tests.helpers.models import load_sketch
 
 PRISM = """dtmc
 
@@ -53,9 +54,9 @@ def load(tmp_path, document, properties='Pmax=? [F "goal"]'):
 
 def synthesized(factory, task):
     """The value and the assignment that AR synthesizes."""
-    synthesizer = paynt.api.get_synthesizer(factory, task, method="ar")
-    assignment = synthesizer.synthesize()
-    return synthesizer.best_assignment_value, str(assignment)
+    result = paynt.api.get_synthesizer(factory, task, method="ar").run()
+    assert result.value is not None  # approx(None) equals None
+    return result.value, str(result.assignment)
 
 
 class TestTheHolesOfAJaniSketch:
@@ -85,6 +86,13 @@ def test_a_jani_sketch_is_the_family_of_its_prism_sketch(tmp_path):
     value_prism, assignment_prism = synthesized(*from_prism)
     assert value_jani == pytest.approx(value_prism)
     assert assignment_jani == assignment_prism
+
+
+def test_the_example_jani_sketch():
+    """The cheapest design of models/tests/jani-retransmission that delivers all frames with probability 0.99, worked out in its description."""
+    value, assignment = synthesized(*load_sketch("tests/jani-retransmission", "sketch.jani"))
+    assert assignment == "MAX=2, CODE=true"
+    assert value == pytest.approx(2 * 1.11 * (1 + 0.999 + 0.999**2 + 0.999**3))
 
 
 def test_a_jani_sketch_may_call_functions(tmp_path):
