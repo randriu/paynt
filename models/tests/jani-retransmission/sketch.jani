@@ -1,0 +1,109 @@
+{
+  "jani-version": 1,
+  "name": "retransmission",
+  "metadata": {
+    "description": "A sender transmits N frames over a lossy channel. A lost frame is sent again, at most MAX times; if it is lost once more, the sender gives up. A plain transmission costs 1 and is lost with probability 0.3. With the error-correcting code (CODE), it costs 2 and is lost with probability 0.1. The holes are the undefined constants, MAX in 0..3 and CODE in {false, true}: 8 designs. A design with loss probability p delivers all frames with probability (1 - p^(MAX+1))^N. For sketch.props, at least 0.99, this needs CODE and MAX >= 2: without CODE, MAX = 3 gives 0.968, and with CODE, MAX = 1 gives 0.961 and MAX = 2 gives 0.996. The cheapest of these designs is CODE = true, MAX = 2, with an expected cost of 2 * 1.11 * (1 + 0.999 + 0.999^2 + 0.999^3) = 8.8667."
+  },
+  "type": "dtmc",
+  "features": ["derived-operators"],
+  "constants": [
+    {"name": "N", "type": "int", "value": 4},
+    {"name": "MAX", "type": {"kind": "bounded", "base": "int", "lower-bound": 0, "upper-bound": 3}},
+    {"name": "CODE", "type": "bool"}
+  ],
+  "variables": [
+    {"name": "sent", "type": {"kind": "bounded", "base": "int", "lower-bound": 0, "upper-bound": "N"}, "initial-value": 0},
+    {"name": "retries", "type": {"kind": "bounded", "base": "int", "lower-bound": 0, "upper-bound": 3}, "initial-value": 0},
+    {"name": "failed", "type": "bool", "initial-value": false},
+    {"name": "delivered", "type": "bool", "transient": true, "initial-value": false},
+    {"name": "finished", "type": "bool", "transient": true, "initial-value": false},
+    {"name": "cost", "type": "real", "transient": true, "initial-value": 0}
+  ],
+  "automata": [
+    {
+      "name": "sender",
+      "locations": [
+        {
+          "name": "l",
+          "transient-values": [
+            {"ref": "delivered", "value": {"op": "=", "left": "sent", "right": "N"}},
+            {"ref": "finished", "value": {"op": "∨", "left": {"op": "=", "left": "sent", "right": "N"}, "right": "failed"}}
+          ]
+        }
+      ],
+      "initial-locations": ["l"],
+      "edges": [
+        {
+          "location": "l",
+          "guard": {
+            "comment": "a frame that may be sent again",
+            "exp": {
+              "op": "∧",
+              "left": {"op": "∧", "left": {"op": "<", "left": "sent", "right": "N"}, "right": {"op": "¬", "exp": "failed"}},
+              "right": {"op": "<", "left": "retries", "right": "MAX"}
+            }
+          },
+          "destinations": [
+            {
+              "location": "l",
+              "probability": {"exp": {"op": "ite", "if": "CODE", "then": 0.9, "else": 0.7}},
+              "assignments": [
+                {"ref": "sent", "value": {"op": "+", "left": "sent", "right": 1}},
+                {"ref": "retries", "value": 0},
+                {"ref": "cost", "value": {"op": "ite", "if": "CODE", "then": 2, "else": 1}}
+              ]
+            },
+            {
+              "location": "l",
+              "probability": {"exp": {"op": "ite", "if": "CODE", "then": 0.1, "else": 0.3}},
+              "assignments": [
+                {"ref": "retries", "value": {"op": "+", "left": "retries", "right": 1}},
+                {"ref": "cost", "value": {"op": "ite", "if": "CODE", "then": 2, "else": 1}}
+              ]
+            }
+          ]
+        },
+        {
+          "location": "l",
+          "guard": {
+            "comment": "the last attempt for a frame",
+            "exp": {
+              "op": "∧",
+              "left": {"op": "∧", "left": {"op": "<", "left": "sent", "right": "N"}, "right": {"op": "¬", "exp": "failed"}},
+              "right": {"op": "≥", "left": "retries", "right": "MAX"}
+            }
+          },
+          "destinations": [
+            {
+              "location": "l",
+              "probability": {"exp": {"op": "ite", "if": "CODE", "then": 0.9, "else": 0.7}},
+              "assignments": [
+                {"ref": "sent", "value": {"op": "+", "left": "sent", "right": 1}},
+                {"ref": "retries", "value": 0},
+                {"ref": "cost", "value": {"op": "ite", "if": "CODE", "then": 2, "else": 1}}
+              ]
+            },
+            {
+              "location": "l",
+              "probability": {"exp": {"op": "ite", "if": "CODE", "then": 0.1, "else": 0.3}},
+              "assignments": [
+                {"ref": "failed", "value": true},
+                {"ref": "cost", "value": {"op": "ite", "if": "CODE", "then": 2, "else": 1}}
+              ]
+            }
+          ]
+        },
+        {
+          "location": "l",
+          "guard": {
+            "comment": "all frames are delivered, or the sender gave up",
+            "exp": {"op": "∨", "left": {"op": "=", "left": "sent", "right": "N"}, "right": "failed"}
+          },
+          "destinations": [{"location": "l"}]
+        }
+      ]
+    }
+  ],
+  "system": {"elements": [{"automaton": "sender"}]},
+  "properties": []
+}

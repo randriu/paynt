@@ -58,7 +58,7 @@ class PrismParser:
             assert prism_model_type in ["DTMC", "MDP", "POMDP"], "parameter detected, but the program is neither DTMC nor (PO)MDP"
             assert parameter_expressions is not None
             # unfold parameter options via Jani
-            jani_unfolder = paynt.parser.jani.JaniUnfolder(prism, parameter_expressions, specification, parameter_space, use_exact=use_exact)
+            jani_unfolder = paynt.parser.jani.JaniUnfolder.from_prism(prism, parameter_expressions, specification, parameter_space, use_exact=use_exact)
             specification = jani_unfolder.specification
             underlying_mdp = jani_unfolder.underlying_mdp
             coloring = payntbind.synthesis.Coloring(
