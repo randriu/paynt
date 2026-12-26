@@ -1,0 +1,29 @@
+pomdp
+
+// The color c shows only in phase 1; in phase 2 the agent names it: a for 0, b for 1.
+// Without memory, phase 2 looks the same for both colors: any tree wins with 1/2.
+// With 2 memory nodes, a tree of depth 2 wins always: in phase 1 it moves to the node of the color it sees, in phase 2 it names the color of its node, e.g.
+//   if seen<=1: (if seen<=0: wait, mem'=0 else wait, mem'=1) else: (if mem<=0: a else b)
+// A tree of depth 1 cannot win always, it has two leaves for four decisions (two moves in phase 1, two answers in phase 2); the best ones win with 1/2,
+// as AR and SMPMC find.
+// An FSC whose 2 nodes decide each by a tree of depth 1 (--fsc-with-trees) cannot win always either: a node of phase 1 moves to different nodes by the
+// color, so to itself for one of them, and then answers in phase 2: three leaves. The best ones win with 3/4, as AR and SMPMC find.
+// Trees of depth 2 win always.
+observables
+    phase, seen
+endobservables
+
+module m
+    phase : [0..3] init 0;
+    c : [0..1] init 0;
+    // 2 when nothing shows
+    seen : [0..2] init 2;
+    won : bool init false;
+    [place] phase=0 -> 0.5 : (c'=0) & (phase'=1) & (seen'=0) + 0.5 : (c'=1) & (phase'=1) & (seen'=1);
+    [wait] phase=1 -> (phase'=2) & (seen'=2);
+    [a] phase=2 -> (phase'=3) & (won'=c=0);
+    [b] phase=2 -> (phase'=3) & (won'=c=1);
+    [done] phase=3 -> true;
+endmodule
+
+label "goal" = won;

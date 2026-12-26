@@ -45,10 +45,11 @@ def get_synthesizer(
     import paynt.utils.error_handling
 
     feature_kind = colored_mdp_factory.feature_kind
+    sketch_kind = paynt.utils.error_handling.sketch_kind(colored_mdp_factory)
     if fsc_synthesis:
-        paynt.utils.error_handling.require_sketch_kind("--fsc-synthesis", feature_kind, ("pomdp", "decpomdp", "posmg"))
+        paynt.utils.error_handling.require_sketch_kind("--fsc-synthesis", sketch_kind, ("pomdp", "decpomdp", "posmg"))
     if storm_control is not None:
-        paynt.utils.error_handling.require_sketch_kind("--storm-pomdp", feature_kind, ("pomdp",))
+        paynt.utils.error_handling.require_sketch_kind("--storm-pomdp", sketch_kind, ("pomdp",))
         if not fsc_synthesis:
             raise paynt.utils.error_handling.InvalidInputError("--storm-pomdp runs SAYNT, which synthesizes FSCs: it needs --fsc-synthesis")
         paynt.utils.error_handling.require_method_ar(method, "SAYNT (--storm-pomdp)", "it is built on AR")
@@ -57,6 +58,7 @@ def get_synthesizer(
     if policy_tree:
         paynt.utils.error_handling.require_sketch_kind("--policy-tree", feature_kind, ("family",))
         paynt.utils.error_handling.require_method_ar(method, "the policy tree (--policy-tree)", "it is built on AR")
+        paynt.utils.error_handling.require_search_settings_read(task.ar_settings, (), "the policy tree (--policy-tree)")
     paynt.utils.error_handling.require_sketch_kind_for_conditional(task.specification, feature_kind)
     sound = paynt.specification.property.Property.sound
     paynt.utils.error_handling.require_sound_specification(task.specification, sound, paynt.specification.property.Property.certify)

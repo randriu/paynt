@@ -7,6 +7,7 @@ from paynt.dt._utils import DtInfo, DONT_CARE_ACTION_LABEL
 import paynt.dt.task
 import paynt.parameter_space.parameter_space
 import paynt.model.model
+import paynt.utils.error_handling
 
 from paynt.parser._utils import make_rewards_action_based
 
@@ -15,15 +16,20 @@ import payntbind
 
 from .decision_tree import DecisionTree, DtVariable
 from .coloring_general import decision_tree_coloring
-from ._utils import get_state_valuations
+from ._utils import PomdpTreeInfo, get_state_valuations, pomdp_tree_model, split_memory_first
 
 import logging
+import math
 
 logger = logging.getLogger(__name__)
 
 
 class DtColoredMdpFactory:
-    """Constructs a ColoredMdp (feature_kind "dt") for a given decision-tree depth."""
+    """Constructs a ColoredMdp (feature_kind "dt") for a given decision-tree depth.
+
+    The tree of an MDP reads its state valuations, the tree of a POMDP its observation valuations: states of one observation then take the same action. With
+    memory (DtTask.memory_size), the tree of a POMDP is an FSC: it also reads the memory node and sets the next one, see paynt.dt._utils.pomdp_tree_model.
+    """
 
     feature_kind = "dt"
 
@@ -33,11 +39,24 @@ class DtColoredMdpFactory:
     filter_deterministic_states = True
 
     def __init__(self, mdp: Any, build_task: paynt.dt.task.DtTask | None = None, use_exact: bool = False):
+        """:param mdp: an MDP or a POMDP"""
         self.build_task = build_task
         self.use_exact = use_exact
         add_dont_care_action = getattr(build_task, "add_dont_care_action", True)
 
         make_rewards_action_based(mdp)  # needed for initialization
+        # the tree reads the observation valuations of a POMDP, and with memory the memory node too
+        self.is_pomdp = mdp.is_partially_observable
+        self.pomdp_tree_info: PomdpTreeInfo | None = None
+        fsc_with_trees = getattr(build_task, "fsc_with_trees", False)
+        paynt.utils.error_handling.require_pomdp_for_fsc_with_trees(self.is_pomdp, fsc_with_trees)
+        if self.is_pomdp:
+            paynt.utils.error_handling.require_observation_valuations(mdp)
+            memory_size = getattr(build_task, "memory_size", 1)
+            paynt.utils.error_handling.require_scheduler_mapping_without_memory(memory_size, getattr(build_task, "scheduler_path", None))
+            mdp, valuations, self.pomdp_tree_info = pomdp_tree_model(mdp, memory_size)
+        else:
+            valuations = get_state_valuations(mdp)
 
         # identify relevant states: non-absorbing states with more than one action
         state_is_relevant = [True for state in range(mdp.nr_states)]
@@ -65,7 +84,7 @@ class DtColoredMdpFactory:
         # TODO filter irrelevant actions?
 
         # get variable domains on relevant states
-        variable_name, state_valuations = get_state_valuations(mdp)
+        variable_name, state_valuations = valuations
         num_variables = len(variable_name)
         variable_domain_sets: list[set[Any]] = [set() for variable in range(num_variables)]
         for state in self.state_is_relevant_bv:
@@ -87,6 +106,13 @@ class DtColoredMdpFactory:
         self.relevant_state_valuations = state_valuations
         logger.debug(f"found the following {len(self.variables)} variables: {[str(v) for v in self.variables]}")
 
+        # with fsc_with_trees, the tree of each memory node hangs below the top levels of the tree, which split the memory variable
+        self.memory_split_levels = 0
+        self.memory_variable_index: int | None = None
+        if fsc_with_trees and self.pomdp_tree_info is not None and self.pomdp_tree_info.memory_variable is not None:
+            self.memory_variable_index = variable_name.index(self.pomdp_tree_info.memory_variable)
+            self.memory_split_levels = math.ceil(math.log2(self.pomdp_tree_info.memory_size))
+
     def build(self) -> paynt.colored_mdp.ColoredMdp:
         """Produce a ColoredMdp at build_task's own default tree depth."""
         assert self.build_task is not None
@@ -94,6 +120,8 @@ class DtColoredMdpFactory:
 
     def reset_tree(self, depth: int, enable_harmonization: bool = True, general: bool = False) -> paynt.colored_mdp.ColoredMdp:
         """Produce a ColoredMdp at the given tree depth, discarding any previous tree and coloring.
+
+        With fsc_with_trees, depth is that of the tree of each memory node: the tree is deeper by the levels that split the memory variable.
 
         :param enable_harmonization: whether ColoringSmt's areChoicesConsistent also proposes a split (harmonization) for an inconsistent scheduler. Only AR
             reads that split; a caller that merely wants the verdict (mapping a scheduler) turns it off, which spares the coloring the work of computing it. The
@@ -108,7 +136,8 @@ class DtColoredMdpFactory:
             dont_care_action = self.action_labels.index(DtColoredMdpFactory.DONT_CARE_ACTION_LABEL)
 
         decision_tree = DecisionTree(self.action_labels, self.variables)
-        decision_tree.set_depth(depth)
+        # with no variable to split on (the relevant states share one valuation), a tree is a leaf
+        decision_tree.set_depth(depth + self.memory_split_levels if self.variables else 0)
 
         variables = decision_tree.variables
         variable_name = [v.name for v in variables]
@@ -133,7 +162,7 @@ class DtColoredMdpFactory:
                 self.choice_to_action,
                 num_actions,
                 dont_care_action,
-                self.underlying_mdp.state_valuations,
+                self.relevant_state_valuations,
                 self.state_is_relevant_bv,
                 variable_name,
                 variable_domain,
@@ -164,6 +193,11 @@ class DtColoredMdpFactory:
                 option_labels = variables[variable].parameter_domain
             parameter_space.add_parameter(parameter_name, option_labels)
         decision_tree.root.associate_parameters(node_parameter_info)
+        if self.memory_split_levels > 0:
+            assert self.pomdp_tree_info is not None and self.memory_variable_index is not None
+            # the memory variable takes the values 0 to memory_size - 1, which are also the indices of its thresholds
+            largest = self.pomdp_tree_info.memory_size - 1
+            split_memory_first(decision_tree.root, parameter_space, self.memory_variable_index, 0, largest, largest, self.memory_split_levels)
 
         colored_mdp = paynt.colored_mdp.ColoredMdp(self.underlying_mdp, parameter_space, coloring, self.use_exact, feature_kind="dt")
         colored_mdp.feature_info = DtInfo(

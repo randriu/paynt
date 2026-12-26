@@ -14,7 +14,7 @@ import paynt.pomdp
 import paynt.pomdp.decpomdp
 import paynt.pomdp.posmg
 from paynt.parser.drn_parser import DrnParser
-from paynt.utils.error_handling import InvalidInputError, PayntError
+from paynt.utils.error_handling import InvalidInputError, PayntError, UnsupportedError
 
 from paynt.examples import paynt_models_dir
 
@@ -48,6 +48,18 @@ class TestSketch:
         assert not hasattr(factory, "colored_mdp")
         assert not hasattr(factory, "current_memory_size")
 
+    @pytest.mark.parametrize(("task_kwargs", "factory_class"), [({}, paynt.pomdp.PomdpColoredMdpFactory), ({"tree_depth": 0}, paynt.dt.DtColoredMdpFactory)])
+    def test_a_pomdp_gives_a_tree_factory_when_a_tree_depth_is_given(self, task_kwargs, factory_class):
+        factory, _task = load_sketch("tests/dt-pomdp", task_kwargs=task_kwargs)
+        assert type(factory) is factory_class
+
+    @pytest.mark.parametrize(
+        ("project", "sketch_name", "kind"), [("tests/posmg-test-game", "sketch.templ", "POSMGs"), ("tests/decpomdp-dectiger", "dectiger.dpomdp", "Dec-POMDPs")]
+    )
+    def test_a_game_or_a_decpomdp_refuses_a_tree_depth(self, project, sketch_name, kind):
+        with pytest.raises(UnsupportedError, match=kind):
+            load_sketch(project, sketch_name=sketch_name, task_kwargs={"tree_depth": 1})
+
 
 def test_a_cassandra_model_without_properties_keeps_the_relative_error():
     # dectiger has no properties file, so its discounted reward becomes the objective
@@ -74,11 +86,10 @@ rewards "cost"
 endrewards
 """
 
-OBSERVABLES = """pomdp
+OBSERVABLES_BLOCK = "observables\n    o\nendobservables"
+OBSERVABLES = f"""pomdp
 
-observables
-    o
-endobservables
+{OBSERVABLES_BLOCK}
 
 module m
     s : [0..2] init 0;
@@ -106,11 +117,36 @@ class TestHoleOptions:
         assert options == {"A": [0, 2, 4, 6], "P": [Fraction(1, 10), Fraction(3, 10), Fraction(1, 2)], "B": [1, 2, 3]}
 
 
-def test_an_observables_block_makes_the_observations(tmp_path):
+@pytest.mark.parametrize(
+    "block", ["observables\n    o\nendobservables", "observables o endobservables", "  observables // the observable\n    o // and not s\n  endobservables"]
+)
+def test_an_observables_block_makes_the_observations(tmp_path, block):
     """The observable o is 0 in the initial state and 1 everywhere else."""
-    pomdp = load_text(tmp_path, OBSERVABLES)[0].pomdp
+    pomdp = load_text(tmp_path, OBSERVABLES.replace(OBSERVABLES_BLOCK, block))[0].pomdp
     assert pomdp.nr_observations == 2
     assert pomdp.observations[1] == pomdp.observations[2] != pomdp.observations[0]
+
+
+def test_an_observables_block_may_list_several_variables_on_one_line(tmp_path):
+    """Seeing s as well tells all three states apart."""
+    pomdp = load_text(tmp_path, OBSERVABLES.replace(OBSERVABLES_BLOCK, "observables o, s endobservables"))[0].pomdp
+    assert pomdp.nr_observations == 3
+
+
+def test_the_observation_valuations_of_a_block_are_the_values_of_its_variables(tmp_path):
+    """Storm reads the block of a single POMDP itself; declarations written for it give s the value of o, stormchecker/storm#1202."""
+    pomdp = load_text(tmp_path, OBSERVABLES.replace(OBSERVABLES_BLOCK, "observables o, s endobservables"))[0].pomdp
+    names, observation_valuations = paynt.dt._utils.get_observation_valuations(pomdp)
+    state_names, state_valuations = paynt.dt._utils.get_state_valuations(pomdp)
+    assert observation_valuations == [[valuation[state_names.index(name)] for name in names] for valuation in state_valuations]
+
+
+def test_a_family_of_pomdps_reads_its_observables_block(tmp_path):
+    """The observation evaluator of a family reads only declarations, which PAYNT writes for the block."""
+    text = OBSERVABLES.replace(OBSERVABLES_BLOCK, "observables o endobservables\n\nhole int T in {1,2};").replace("[b] s=0 -> (s'=2)", "[b] s=0 -> (s'=T)")
+    factory = load_text(tmp_path, text)[0]
+    assert type(factory) is paynt.mdp_family.pomdp.PomdpFamilyColoredMdpFactory
+    assert factory.obs_evaluator.num_obs_classes == 2
 
 
 def test_a_missing_sketch_is_reported(tmp_path):

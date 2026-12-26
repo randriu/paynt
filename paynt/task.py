@@ -37,6 +37,7 @@ class SynthesisTask:
         forall_pattern: str | None = None,
         verify_robust: bool = False,
         conditional_parameters: str = "shared",
+        ar_settings: dict[str, Any] | None = None,
     ):
         self.specification = paynt.specification.property.construct_specification(properties, relative_error, use_exact)
         self.timeout = timeout
@@ -56,6 +57,8 @@ class SynthesisTask:
         self.verify_robust = verify_robust
         # see paynt.utils.conditional.CONDITIONAL_PARAMETERS
         self.conditional_parameters = conditional_parameters
+        # AR's search settings given on the command line, by the name of the SynthesizerAR attribute (see paynt.synthesizer._cli)
+        self.ar_settings = dict(ar_settings or {})
 
     @classmethod
     def from_specification(
@@ -72,6 +75,7 @@ class SynthesisTask:
         forall_pattern: str | None = None,
         verify_robust: bool = False,
         conditional_parameters: str = "shared",
+        ar_settings: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> SynthesisTask:
         """Wrap an already-constructed Specification directly, bypassing property parsing.
@@ -101,6 +105,7 @@ class SynthesisTask:
         task.forall_pattern = forall_pattern
         task.verify_robust = verify_robust
         task.conditional_parameters = conditional_parameters
+        task.ar_settings = dict(ar_settings or {})
         return task
 
     @contextlib.contextmanager

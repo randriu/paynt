@@ -4,6 +4,7 @@ import stormpy
 import paynt.dt
 import paynt.dt._utils
 import paynt.dt.decision_tree
+import paynt.parser.sketch
 import paynt.synthesizer.statistic
 import paynt.utils.timer
 
@@ -20,6 +21,130 @@ class TestDtSynthesis:
         # SMPMC finds the same, see test_smpmc_inner_engine.py
         assert synthesizer.best_tree_value == pytest.approx(0.48450450140758644, abs=1e-6)
         assert synthesizer.best_tree.to_string() == "roll\n"
+
+
+# the agent never sees the coin c: it decides only in phase 1
+BLIND = """pomdp
+
+observables
+    phase
+endobservables
+
+module m
+    phase : [0..2] init 0;
+    c : [0..1] init 0;
+    won : bool init false;
+    [toss] phase=0 -> 0.5 : (phase'=1) & (c'=0) + 0.5 : (phase'=1) & (c'=1);
+    [a] phase=1 -> (phase'=2) & (won'=c=0);
+    [b] phase=1 -> (phase'=2) & (won'=c=1);
+    [done] phase=2 -> true;
+endmodule
+
+label "goal" = won;
+"""
+
+
+class TestPomdpTrees:
+    """Dt-pomdp, worked out in its sketch: a tree over the observable o needs depth 2 for the best memoryless policy, 2/3; seeing the secret wins always."""
+
+    @pytest.mark.parametrize("method", ["ar", "smpmc"])
+    @pytest.mark.parametrize(("depth", "optimum"), [(0, 1 / 2), (1, 7 / 12), (2, 2 / 3)])
+    def test_the_best_tree_of_each_depth_has_the_value_by_hand(self, method, depth, optimum):
+        factory, task = load_sketch("tests/dt-pomdp", task_kwargs={"tree_depth": 0})
+        synthesizer = paynt.dt.DtSynthesizer(factory, task, method=method)
+        synthesizer.synthesize_tree(depth)
+        assert synthesizer.best_tree_value == pytest.approx(optimum, abs=1e-6)
+
+    @pytest.mark.parametrize("method", ["ar", "smpmc"])
+    @pytest.mark.parametrize(
+        ("memory_size", "fsc_with_trees", "depth", "optimum"),
+        [(1, False, 2, 1 / 2), (2, False, 1, 1 / 2), (2, False, 2, 1), (2, True, 1, 3 / 4), (2, True, 2, 1)],
+    )
+    def test_with_memory_the_best_tree_of_each_depth_has_the_value_by_hand(self, method, memory_size, fsc_with_trees, depth, optimum):
+        """Dt-fsc, worked out in its sketch."""
+        task_kwargs = {"tree_depth": 0, "memory_size": memory_size, "fsc_with_trees": fsc_with_trees}
+        factory, task = load_sketch("tests/dt-fsc", task_kwargs=task_kwargs)
+        synthesizer = paynt.dt.DtSynthesizer(factory, task, method=method)
+        synthesizer.synthesize_tree(depth)
+        assert synthesizer.best_tree_value == pytest.approx(optimum, abs=1e-6)
+
+    @pytest.mark.parametrize("method", ["onebyone", "cegis"])
+    @pytest.mark.parametrize(("project", "memory_size", "optimum"), [("tests/dt-pomdp", 1, 7 / 12), ("tests/dt-fsc", 2, 1 / 2)])
+    def test_the_other_engines_find_the_best_tree_of_depth_1(self, method, project, memory_size, optimum):
+        factory, task = load_sketch(project, task_kwargs={"tree_depth": 0, "memory_size": memory_size})
+        synthesizer = paynt.dt.DtSynthesizer(factory, task, method=method)
+        synthesizer.synthesize_tree(1)
+        assert synthesizer.best_tree_value == pytest.approx(optimum, abs=1e-6)
+
+    def test_the_fsc_of_a_tree_takes_the_action_of_its_leaf(self):
+        """Dt-pomdp: a for o=0 and o=3, b for o=1 and o=2, see its sketch."""
+        factory, task = load_sketch("tests/dt-pomdp", task_kwargs={"tree_depth": 2})
+        fsc = paynt.dt.DtSynthesizer(factory, task).run().fsc
+        assert fsc.is_deterministic
+        actions = {label: fsc.action_labels[fsc.action_function[0][observation]] for observation, label in enumerate(fsc.observation_labels)}
+        assert [actions[f"[o={o}]"] for o in range(4)] == ["a", "b", "b", "a"]
+
+    @pytest.mark.parametrize("fsc_with_trees", [False, True])
+    def test_the_fsc_of_a_tree_with_memory_remembers_the_color(self, fsc_with_trees):
+        """Dt-fsc: from either node, phase 1 moves to the node of the color, which names it in phase 2."""
+        factory, task = load_sketch("tests/dt-fsc", task_kwargs={"tree_depth": 2, "memory_size": 2, "fsc_with_trees": fsc_with_trees})
+        fsc = paynt.dt.DtSynthesizer(factory, task).run().fsc
+
+        def observation(phase, seen):
+            [index] = [index for index, label in enumerate(fsc.observation_labels) if f"phase={phase}" in label and f"seen={seen}" in label]
+            return index
+
+        def support(cell):
+            return set(cell) if isinstance(cell, dict) else {cell}
+
+        for node in range(2):
+            for seen, answer in [(0, "a"), (1, "b")]:
+                [next_node] = support(fsc.update_function[node][observation(1, seen)])
+                assert {fsc.action_labels[action] for action in support(fsc.action_function[next_node][observation(2, 2)])} == {answer}
+
+    def test_with_fsc_with_trees_each_memory_node_has_a_tree_of_the_depth(self):
+        factory, task = load_sketch("tests/dt-fsc", task_kwargs={"tree_depth": 1, "memory_size": 2, "fsc_with_trees": True})
+        synthesizer = paynt.dt.DtSynthesizer(factory, task)
+        synthesizer.synthesize_tree(1)
+        assert [subtree.get_depth() for subtree in synthesizer.memory_node_trees()] == [1, 1]
+        assert synthesizer.best_tree.root.variable == factory.memory_variable_index
+
+    def test_three_memory_nodes_take_two_levels_of_splits_and_a_tree_each_below(self):
+        """Node 2 is alone after the first split: the second sends all its states one way, the other child has one design."""
+        factory, _ = load_sketch("tests/dt-fsc", task_kwargs={"tree_depth": 1, "memory_size": 3, "fsc_with_trees": True})
+        colored_mdp = factory.reset_tree(1)
+        space, memory = colored_mdp.parameter_space, factory.memory_variable_index
+        root = colored_mdp.feature_info.decision_tree.root
+        for value in range(3):
+            node = root
+            for _level in range(2):
+                assert space.parameter_options(node.parameters[0]) == [memory]
+                [bound] = space.parameter_options(node.parameters[memory + 1])
+                node = node.child_true if value <= bound else node.child_false
+            # a split on the memory node would be idle below
+            assert node.get_depth() == 1 and len(space.parameter_options(node.parameters[0])) == len(factory.variables) - 1
+        unreached = root.child_false.child_true
+        assert all(len(space.parameter_options(parameter)) == 1 for node in [unreached, *unreached.child_nodes] for parameter in node.parameters)
+
+    @pytest.mark.parametrize(
+        ("project", "properties", "name"),
+        [("tests/dt-maze", None, "optimal scheduler"), ("tests/dt-fsc", None, "MDP upper bound"), ("tests/dt-fsc", 'Pmin=? [F "goal"]', "MDP lower bound")],
+    )
+    def test_the_best_scheduler_of_the_mdp_of_a_pomdp_is_a_bound(self, project, properties, name):
+        factory, task = load_sketch(project, task_kwargs={"tree_depth": 0}, properties=properties)
+        assert paynt.dt.DtSynthesizer(factory, task).scheduler_value_name == name
+
+    @pytest.mark.parametrize("method", paynt.dt._utils.DT_INNER_METHODS)
+    def test_a_tree_with_no_variable_to_split_on_is_a_leaf(self, tmp_path, method):
+        """BLIND: a guess wins with 1/2."""
+        (tmp_path / "sketch.templ").write_text(BLIND)
+        (tmp_path / "sketch.props").write_text('Pmax=? [F "goal"]\n')
+        factory, task = paynt.parser.sketch.Sketch.load_sketch(str(tmp_path / "sketch.templ"), str(tmp_path / "sketch.props"), task_kwargs={"tree_depth": 2})
+        assert factory.variables == []
+        synthesizer = paynt.dt.DtSynthesizer(factory, task, method=method)
+        synthesizer.synthesize_tree(2)
+        assert synthesizer.best_tree_value == pytest.approx(1 / 2)
+        assert synthesizer.best_tree.get_depth() == 0
 
 
 class TestTwoConstraints:

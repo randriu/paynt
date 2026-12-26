@@ -27,9 +27,12 @@ class ModelBuilder:
         return builder_options
 
     @classmethod
-    def from_jani(cls, program: Any, specification: paynt.specification.property.Specification | None = None, use_exact: bool = False) -> Any:
+    def from_jani(
+        cls, program: Any, specification: paynt.specification.property.Specification | None = None, use_exact: bool = False, choice_labels: bool = False
+    ) -> Any:
+        """The model of a JANI program; its choices are labelled with the names of their actions if choice_labels."""
         builder_options = cls.default_builder_options(specification)
-        builder_options.set_build_choice_labels(False)
+        builder_options.set_build_choice_labels(choice_labels)
         return stormpy.build_model[stormpy.Rational if use_exact else float](program, options=builder_options)
 
     @classmethod

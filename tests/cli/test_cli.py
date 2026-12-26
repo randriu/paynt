@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import signal
+from types import SimpleNamespace
 
 import click
 import pytest
@@ -56,6 +57,34 @@ def test_properties_given_on_the_command_line(run_paynt, caplog):
     assert "optimum: 4.0" in caplog.text
 
 
+def test_a_tree_depth_gives_a_tree_for_a_pomdp(run_paynt, caplog):
+    caplog.set_level("INFO")
+    run_paynt("tests/dt-pomdp", "--tree-depth", "2")
+    assert "tree: depth 2" in caplog.text
+
+
+def test_a_tree_for_a_pomdp_has_the_memory_of_the_fsc_memory_size(run_paynt, caplog):
+    """Dt-fsc: with 2 nodes, a tree of depth 2 wins always."""
+    caplog.set_level("INFO")
+    run_paynt("tests/dt-fsc", "--tree-depth", "2", "--fsc-memory-size", "2")
+    assert "optimum: 1.0" in caplog.text
+    assert "MDP upper bound: 1.0" in caplog.text
+
+
+def test_fsc_with_trees_gives_each_memory_node_a_tree(run_paynt, caplog):
+    caplog.set_level("INFO")
+    run_paynt("tests/dt-fsc", "--tree-depth", "2", "--fsc-memory-size", "2", "--fsc-with-trees")
+    assert "memory node 1:" in caplog.text
+    assert "trees of 2 memory nodes: depth 2" in caplog.text
+
+
+def test_fsc_with_trees_needs_a_tree_depth():
+    project = os.path.join(paynt_models_dir, "tests/dt-fsc")
+    result = CliRunner().invoke(paynt.cli.paynt_run, [project, "--fsc-memory-size", "2", "--fsc-with-trees"], standalone_mode=False)
+    assert isinstance(result.exception, click.UsageError)
+    assert "--fsc-with-trees needs --tree-depth" in result.exception.message
+
+
 def test_prop_and_props_are_not_given_together():
     project = os.path.join(paynt_models_dir, "tests/time-energy")
     # click returns the error instead of printing it, so the test does not depend on how the terminal shows it
@@ -64,6 +93,23 @@ def test_prop_and_props_are_not_given_together():
     )
     assert isinstance(result.exception, click.UsageError)
     assert "--prop and --props" in result.exception.message
+
+
+def test_only_the_ar_options_given_reach_the_task(monkeypatch):
+    monkeypatch.setattr(paynt.utils.timer.GlobalTimer, "global_timer", None)
+    tasks = []
+    monkeypatch.setattr(paynt.api, "get_synthesizer", lambda factory, task, *args: tasks.append(task) or SimpleNamespace(run=lambda threshold: None))
+    project = os.path.join(paynt_models_dir, "tests/time-energy")
+    for args, settings in [
+        ([], {}),
+        (
+            ["--ar-search", "dfs", "--no-ar-harmonization", "--ar-harmonization-backoff", "7"],
+            {"search": "dfs", "harmonization": False, "harmonization_backoff": 7},
+        ),
+    ]:
+        result = CliRunner().invoke(paynt.cli.paynt_run, [project, "--props", "optimality.props", *args], standalone_mode=False)
+        assert result.exception is None
+        assert tasks[-1].ar_settings == settings
 
 
 def test_the_drn_export_is_the_model_paynt_builds(run_paynt):
@@ -227,7 +273,28 @@ class TestAnErrorInTheInput:
         [
             ("tests/smpmc-tiny", ["--fsc-synthesis"], "--fsc-synthesis does not apply to a Markov chain sketch, only to a POMDP, a Dec-POMDP or a POSMG"),
             ("tests/smpmc-tiny", ["--dtnest"], "--dtnest does not apply to a Markov chain sketch, only to an MDP without holes (decision-tree synthesis)"),
-            ("tests/pomdp-maze", ["--tree-depth", "1"], "--tree-depth does not apply to a POMDP, only to an MDP without holes (decision-tree synthesis)"),
+            (
+                "tests/smpmc-tiny",
+                ["--tree-depth", "1"],
+                "--tree-depth does not apply to a Markov chain sketch, "
+                "only to an MDP without holes (decision-tree synthesis) or a POMDP given --tree-depth (decision-tree synthesis)",
+            ),
+            (
+                "tests/dt-orchard",
+                ["--fsc-memory-size", "2"],
+                "--fsc-memory-size does not apply to an MDP without holes (decision-tree synthesis), "
+                "only to a POMDP, a Dec-POMDP, a POSMG or a POMDP given --tree-depth (decision-tree synthesis)",
+            ),
+            (
+                "tests/dt-pomdp",
+                ["--tree-depth", "1", "--posterior-aware"],
+                "--posterior-aware does not apply to a POMDP given --tree-depth (decision-tree synthesis), only to a POMDP",
+            ),
+            (
+                "tests/dt-pomdp",
+                ["--tree-depth", "1", "--fsc-synthesis"],
+                "--fsc-synthesis does not apply to a POMDP given --tree-depth (decision-tree synthesis), only to a POMDP, a Dec-POMDP or a POSMG",
+            ),
             ("tests/pomdp-maze", ["--forall", "A"], "--forall does not apply to a POMDP, only to a Markov chain sketch or an MDP sketch (a family of MDPs)"),
             ("tests/smpmc-tiny", ["--policy-tree"], "--policy-tree does not apply to a Markov chain sketch, only to an MDP sketch (a family of MDPs)"),
             ("tests/pomdp-maze", ["--storm-pomdp"], "--storm-pomdp runs SAYNT, which synthesizes FSCs: it needs --fsc-synthesis"),
@@ -252,6 +319,11 @@ class TestAnErrorInTheInput:
             ("tests/smpmc-tiny", ["--engine", "ar", "--smpmc-verify-robust"], "--smpmc-verify-robust verifies a robust result of SMPMC"),
             # --method is the old name of --engine
             ("tests/dt-orchard", ["--method", "hybrid", "--dtnest"], "--dtnest supports engine"),
+            ("tests/smpmc-tiny", ["--engine", "smpmc", "--ar-search", "dfs"], "--ar-search does not apply to engine 'smpmc', whose search does not read it"),
+            ("tests/smpmc-tiny", ["--engine", "hybrid", "--ar-search", "dfs"], "--ar-search does not apply to hybrid"),
+            ("tests/mdp-family-rocks-4-2", ["--no-ar-binary-split"], "--ar-binary-split does not apply to AR (robust)"),
+            ("tests/mdp-family-rocks-4-2", ["--policy-tree", "--ar-search", "dfs"], "--ar-search does not apply to the policy tree (--policy-tree)"),
+            ("tests/dt-orchard", ["--no-ar-harmonization"], "--ar-harmonization does not apply to AR (decision tree)"),
         ],
     )
     def test_an_engine_that_cannot_run_it(self, monkeypatch, project, args, expected):

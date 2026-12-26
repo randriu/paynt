@@ -7,6 +7,7 @@ import paynt.dt.dtnest
 import paynt.dt.dtnest.api
 import paynt.model.model_builder
 import paynt.task
+import paynt.utils.error_handling
 
 from tests.helpers.models import get_sketch_paths, load_sketch
 
@@ -72,6 +73,14 @@ def test_the_relative_error_does_not_raise_the_bar_for_subtrees():
     result = paynt.dt.dtnest.synthesize(factory, task, build_task)
     # the tree of the optimal scheduler, kept when no subtree replaces a part of it, has about 300 decision nodes; replacing subtrees gives about 20
     assert len(result.tree.collect_nonterminals()) < 100
+
+
+def test_a_pomdp_is_refused():
+    """The tree that dtnest approximates is that of the best scheduler of the MDP, which wins always in dt-pomdp; a tree over its observations wins with 2/3."""
+    factory, task = load_sketch("tests/dt-pomdp", task_kwargs={"tree_depth": 0})
+    build_task = paynt.dt.dtnest.DtNestTask()
+    with pytest.raises(paynt.utils.error_handling.UnsupportedError, match="dtnest does not support POMDPs"):
+        paynt.dt.dtnest.synthesize(factory, task, build_task)
 
 
 def _node(identifier, old_identifier):

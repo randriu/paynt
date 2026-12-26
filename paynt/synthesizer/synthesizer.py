@@ -61,6 +61,8 @@ class Synthesizer:
         if colored_mdp.forall_parameters:
             paynt.utils.error_handling.require_robust_search_options(task, method, sound)
         paynt.utils.error_handling.require_robust_result_to_verify(task.verify_robust, method, bool(colored_mdp.forall_parameters))
+        if method not in ("ar", "hybrid"):
+            paynt.utils.error_handling.require_search_settings_read(task.ar_settings, (), f"engine {method!r}")
 
         if method == "onebyone":
             return paynt.synthesizer.synthesizer_onebyone.SynthesizerOneByOne(colored_mdp, task)

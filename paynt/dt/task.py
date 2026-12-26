@@ -11,6 +11,10 @@ class DtTask:
     # the depth of the tree to synthesize (CLI's --tree-depth)
     tree_depth: int = 0
     tree_enumeration: bool = False
+    # the memory nodes of a tree over a POMDP (CLI's --fsc-memory-size): with more than one, the tree also reads the node and sets the next one
+    memory_size: int = 1
+    # (CLI's --fsc-with-trees) each memory node decides by a tree of depth tree_depth of its own: the tree splits on the memory node first
+    fsc_with_trees: bool = False
     # path to a JSON scheduler file to be mapped to a decision tree (CLI's --tree-map-scheduler)
     scheduler_path: str | None = None
     # if true, an explicit action executing a random choice of an available action will be added to

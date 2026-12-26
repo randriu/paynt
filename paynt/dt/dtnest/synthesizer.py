@@ -62,6 +62,7 @@ class DtNest(DtSynthesizer):
             "it starts from Storm's best scheduler of the MDP, and " + paynt.utils.error_handling.NO_SCHEDULER_FOR_STEP_BOUNDS,
             "use decision-tree synthesis with --engine smpmc instead",
         )
+        paynt.utils.error_handling.require_mdp_for_dtnest(colored_mdp_factory.is_pomdp)
         paynt.utils.error_handling.require_supported_method(method, DT_INNER_METHODS, "--dtnest")
         # its own tree stays over ColoringSmt, only the searches for subtrees use the engine
         super().__init__(colored_mdp_factory, task)

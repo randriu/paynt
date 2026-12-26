@@ -23,6 +23,7 @@ from paynt.dt import DtColoredMdpFactory
 import paynt.dt.dtnest.task
 
 from paynt.parser.prism_parser import PrismParser
+from paynt.parser.jani_parser import JaniParser
 from paynt.parser.drn_parser import DrnParser
 from paynt.parser.jani import JaniUnfolder
 
@@ -67,6 +68,7 @@ class Sketch:
         # ran, and, for PRISM, whether the sketch had parameters) -- kept as Any/Optional rather than forcing
         # every branch's read site to re-narrow a handful of mutually-exclusive control-flow paths
         prism: Any = None
+        family_type: str | None = None  # "DTMC", "MDP" or "POMDP": the type of the program of a sketch with holes
         explicit_model: Any = None
         specification: paynt.specification.property.Specification | None = None
         parameter_space: paynt.parameter_space.parameter_space.ParameterSpace | None = None
@@ -99,10 +101,24 @@ class Sketch:
                 logger.debug(f"not a UMB file: {e}")
         if filetype is None:
             try:
+                logger.info("assuming sketch in JANI format...")
+                family_type, explicit_model, specification, parameter_space, coloring, jani_unfolder = JaniParser.read_jani(
+                    sketch_path, properties_path, relative_error, use_exact, properties
+                )
+                filetype = "jani"
+            except SyntaxError as e:
+                logger.debug(f"not a JANI file: {e}")
+        if filetype is None:
+            try:
                 logger.info("assuming sketch in PRISM format...")
                 prism, explicit_model, specification, parameter_space, coloring, jani_unfolder, obs_evaluator = PrismParser.read_prism(
                     sketch_path, properties_path, relative_error, use_exact, properties
                 )
+                family_type = {
+                    stormpy.io.PrismModelType.DTMC: "DTMC",
+                    stormpy.io.PrismModelType.MDP: "MDP",
+                    stormpy.io.PrismModelType.POMDP: "POMDP",
+                }.get(prism.model_type)
                 filetype = "prism"
             except SyntaxError as e:
                 prism_error = e
@@ -163,7 +179,7 @@ class Sketch:
 
         if filetype is None:
             reason = "" if prism_error is None else f"; as a PRISM file: {prism_error.__cause__ or prism_error}"
-            raise paynt.utils.error_handling.InvalidInputError(f"cannot read the sketch {sketch_path} as a PRISM, UMB, DRN or Cassandra file{reason}")
+            raise paynt.utils.error_handling.InvalidInputError(f"cannot read the sketch {sketch_path} as a PRISM, JANI, UMB, DRN or Cassandra file{reason}")
         if filetype in ["umb", "drn"]:
             # not while trying the formats: a property that does not parse would read as a model in none of them
             specification = PrismParser.parse_specification(properties_path, relative_error, use_exact=use_exact, properties=properties)
@@ -197,13 +213,13 @@ class Sketch:
         build_task: Any
         if jani_unfolder is not None:
             assert parameter_space is not None
-            if prism.model_type == stormpy.io.PrismModelType.DTMC:
+            if family_type == "DTMC":
                 colored_mdp = paynt.colored_mdp.ColoredMdp(explicit_model, parameter_space, coloring, use_exact=use_exact)
                 colored_mdp_factory = paynt.colored_mdp.IdentityColoredMdpFactory(colored_mdp, task)
-            elif prism.model_type == stormpy.io.PrismModelType.MDP:
+            elif family_type == "MDP":
                 build_task = paynt.mdp_family.task.MdpFamilyTask(**_dataclass_task_kwargs(paynt.mdp_family.task.MdpFamilyTask, task_kwargs))
                 colored_mdp_factory = paynt.mdp_family.MdpFamilyColoredMdpFactory(explicit_model, parameter_space, coloring, build_task, use_exact=use_exact)
-            elif prism.model_type == stormpy.io.PrismModelType.POMDP:
+            elif family_type == "POMDP":
                 build_task = paynt.mdp_family.task.MdpFamilyTask(**_dataclass_task_kwargs(paynt.mdp_family.task.MdpFamilyTask, task_kwargs))
                 colored_mdp_factory = paynt.mdp_family.PomdpFamilyColoredMdpFactory(
                     explicit_model, parameter_space, coloring, build_task, obs_evaluator, use_exact=use_exact
@@ -211,12 +227,15 @@ class Sketch:
         else:
             # assert explicit_model.is_nondeterministic_model, "expected nondeterministic model"
             if decpomdp_manager is not None and decpomdp_manager.num_agents > 1:
+                paynt.utils.error_handling.require_no_tree_depth("tree_depth" in task_kwargs, "Dec-POMDPs")
                 build_task = paynt.pomdp.task.PomdpTask(**_dataclass_task_kwargs(paynt.pomdp.task.PomdpTask, task_kwargs))
                 colored_mdp_factory = paynt.pomdp.decpomdp.DecPomdpColoredMdpFactory(decpomdp_manager, build_task, use_exact=use_exact)
             elif payntbind.synthesis.Posmg.is_instantiation(explicit_model):
+                paynt.utils.error_handling.require_no_tree_depth("tree_depth" in task_kwargs, "POSMGs")
                 build_task = paynt.pomdp.posmg.task.PosmgTask(**_dataclass_task_kwargs(paynt.pomdp.posmg.task.PosmgTask, task_kwargs))
                 colored_mdp_factory = paynt.pomdp.posmg.PosmgColoredMdpFactory(explicit_model, build_task, specification, use_exact=use_exact)
-            elif not explicit_model.is_partially_observable:
+            elif not explicit_model.is_partially_observable or "tree_depth" in task_kwargs:
+                # a POMDP gets a tree over its observations instead of an FSC when a tree depth is given;
                 # always use the more capable DtNestTask (a strict superset of DtTask) since at
                 # this point we don't yet know whether the caller intends to run dtnest or plain AR on this
                 # sketch

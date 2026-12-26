@@ -2,7 +2,6 @@
 
 #include "src/synthesis/translation/choiceTransformation.h"
 
-#include <storm/storage/valuations/Valuations.h>
 #include <storm/exceptions/UnexpectedException.h>
 
 #include <algorithm>
@@ -17,7 +16,7 @@ ColoringSmt<ValueType>::ColoringSmt(
     std::vector<uint64_t> const& choice_to_action,
     uint64_t num_actions,
     uint64_t dont_care_action,
-    storm::storage::sparse::Valuations const& state_valuations,
+    std::vector<std::vector<int64_t>> const& state_valuations,
     BitVector const& state_is_relevant,
     std::vector<std::string> const& variable_name,
     std::vector<std::vector<int64_t>> const& variable_domain,
@@ -46,21 +45,6 @@ ColoringSmt<ValueType>::ColoringSmt(
         this->state_available_actions.push_back(action_available);
     }
 
-    // extract variables in the order of variable_name
-    std::vector<storm::expressions::Variable> program_variables;
-    auto const& all_variables = state_valuations.getAllVariables();
-    for(std::string const& name: variable_name) {
-        bool variable_found = false;
-        for(auto const& program_variable: all_variables) {
-            if(program_variable.getName() == name) {
-                program_variables.push_back(program_variable);
-                variable_found = true;
-                break;
-            }
-        }
-        STORM_LOG_THROW(variable_found, storm::exceptions::UnexpectedException, "Unexpected variable name.");
-    }
-
     // create the tree
     uint64_t num_nodes = tree_list.size();
     this->num_actions = *std::max_element(choice_to_action.begin(),choice_to_action.end())+1;
@@ -86,16 +70,15 @@ ColoringSmt<ValueType>::ColoringSmt(
     }
 
     // store state valuations in terms of hole options
+    STORM_LOG_THROW(state_valuations.size() == numStates(), storm::exceptions::UnexpectedException, "Expected a valuation of every state.");
     state_valuation.resize(numStates());
     for(uint64_t state: state_is_relevant) {
+        STORM_LOG_THROW(
+            state_valuations[state].size() == variable_name.size(), storm::exceptions::UnexpectedException,
+            "Expected a value of every variable."
+        );
         for(uint64_t variable = 0; variable < variable_name.size(); ++variable) {
-            storm::expressions::Variable const& program_variable = program_variables[variable];
-            int64_t value;
-            if(program_variable.hasBooleanType()) {
-                value = (int64_t)state_valuations.getBooleanValue(state,program_variable);
-            } else {
-                value = state_valuations.getInt64Value(state,program_variable);
-            }
+            int64_t value = state_valuations[state][variable];
             bool domain_option_found = false;
             for(uint64_t domain_option = 0; domain_option < variable_domain[variable].size(); ++domain_option) {
                 if(variable_domain[variable][domain_option] == value) {

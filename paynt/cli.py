@@ -20,6 +20,7 @@ import paynt.dt.dtnest._cli
 import paynt.pomdp._cli
 import paynt.pomdp.saynt._cli
 import paynt.mdp_family._cli
+import paynt.synthesizer._cli
 import paynt.synthesizer.smpmc._cli
 
 import rich_click as click
@@ -161,6 +162,7 @@ def setup_logger(log_path: str | None = None) -> list[logging.Handler]:
 @click.option(
     "--costs-threshold", type=int, default=None, panel="Synthesis", help="threshold for --constraint costs (reads a sketch.costs file in the project)"
 )
+@add_options(paynt.synthesizer._cli.options)
 @click.option(
     "--fsc-synthesis",
     is_flag=True,
@@ -173,7 +175,7 @@ def setup_logger(log_path: str | None = None) -> list[logging.Handler]:
     default=1,
     show_default=True,
     panel="FSC synthesis (POMDP / Dec-POMDP / POSMG / family)",
-    help="implicit memory size for (Dec-)POMDP FSCs",
+    help="implicit memory size for (Dec-)POMDP FSCs; with --tree-depth, the memory nodes of the tree of a POMDP",
 )
 @add_options(paynt.pomdp._cli.options)
 @add_options(paynt.pomdp.saynt._cli.options)
@@ -218,8 +220,9 @@ def paynt_run(
     export_synthesis: str | None,
     mdp_discard_unreachable_choices: bool,
     policy_tree: bool,
-    tree_depth: int,
+    tree_depth: int | None,
     tree_enumeration: bool,
+    fsc_with_trees: bool,
     tree_map_scheduler: str | None,
     add_dont_care_action: bool,
     constraint_bound: float | None,
@@ -229,12 +232,21 @@ def paynt_run(
     constraint: str | None,
     costs_threshold: int | None,
     forall: str | None,
+    ar_search: str,
+    ar_binary_split: bool,
+    ar_learned_splitter: bool,
+    ar_harmonization: bool,
+    ar_harmonization_backoff: int,
+    ar_order_children: bool,
+    ar_lazy_pruning: bool,
     smpmc_verify_robust: bool,
     profiling: bool,
 ) -> None:
 
     if prop is not None and get_current_context().get_parameter_source("props") is not ParameterSource.DEFAULT:
         raise click.UsageError("--prop and --props both give the properties, use one of them")
+    if fsc_with_trees and tree_depth is None:
+        raise click.UsageError("--fsc-with-trees needs --tree-depth, the depth of the tree of each memory node")
 
     profiler = None
     if profiling:
@@ -256,8 +268,8 @@ def paynt_run(
         "memory_size": fsc_memory_size,
         "posterior_aware": posterior_aware,
         "discard_unreachable_choices": mdp_discard_unreachable_choices,
-        "tree_depth": tree_depth,
         "tree_enumeration": tree_enumeration,
+        "fsc_with_trees": fsc_with_trees,
         "scheduler_path": tree_map_scheduler,
         "add_dont_care_action": add_dont_care_action,
         "max_subtree_depth": dtnest_subtree_depth,
@@ -268,7 +280,20 @@ def paynt_run(
         "forall_pattern": forall,
         "verify_robust": smpmc_verify_robust,
         "conditional_parameters": conditional_parameters,
+        "ar_settings": ar_settings_given(
+            search=ar_search,
+            binary_split=ar_binary_split,
+            learned_splitter=ar_learned_splitter,
+            harmonization=ar_harmonization,
+            harmonization_backoff=ar_harmonization_backoff,
+            order_children=ar_order_children,
+            lazy_pruning=ar_lazy_pruning,
+        ),
     }
+
+    # only a given tree depth sends a POMDP to decision-tree synthesis
+    if tree_depth is not None:
+        task_kwargs["tree_depth"] = tree_depth
 
     storm_control = None
     if storm_pomdp:
@@ -293,7 +318,7 @@ def paynt_run(
             dtmc_precision=dtmc_precision,
             properties=prop,
         )
-        require_options_for_the_sketch(colored_mdp_factory.feature_kind)
+        require_options_for_the_sketch(paynt.utils.error_handling.sketch_kind(colored_mdp_factory))
         synthesizer = paynt.api.get_synthesizer(colored_mdp_factory, task, engine, fsc_synthesis, storm_control, dtnest, policy_tree)
         # SAYNT does not stop at a first SIGINT, so it gets the usual one, which aborts at once
         with paynt.utils.timer.Interrupt.catching() if storm_control is None else contextlib.nullcontext():
@@ -309,16 +334,16 @@ def paynt_run(
         sys.exit(130)
 
 
-#: the options that apply to some kinds of sketch only (ColoredMdp.feature_kind)
+#: the options that apply to some kinds of sketch only (see paynt.utils.error_handling.sketch_kind)
 OPTIONS_FOR_SKETCH_KINDS = {
     "forall": ("generic", "family"),
-    "fsc_memory_size": ("pomdp", "decpomdp", "posmg"),
+    "fsc_memory_size": ("pomdp", "decpomdp", "posmg", "dt_pomdp"),
     "posterior_aware": ("pomdp",),
     "mdp_discard_unreachable_choices": ("family",),
-    "tree_depth": ("dt",),
-    "tree_enumeration": ("dt",),
-    "tree_map_scheduler": ("dt",),
-    "add_dont_care_action": ("dt",),
+    "tree_depth": ("dt", "dt_pomdp"),
+    "tree_enumeration": ("dt", "dt_pomdp"),
+    "tree_map_scheduler": ("dt", "dt_pomdp"),
+    "add_dont_care_action": ("dt", "dt_pomdp"),
 }
 
 #: the options that apply only together with another one, or with one of its values
@@ -336,20 +361,26 @@ OPTIONS_FOR_OPTIONS: dict[str, tuple[str, Any]] = {
 }
 
 
-def require_options_for_the_sketch(feature_kind: str) -> None:
+def require_options_for_the_sketch(sketch_kind: str) -> None:
     """Stop at an option that was given but does not apply: to a sketch of this kind, or without the option it belongs to."""
     context = get_current_context()
     names = {param.name: param.opts[0] for param in context.command.params if param.name is not None}
     given = {name for name in names if context.get_parameter_source(name) is not ParameterSource.DEFAULT}
     for name, kinds in OPTIONS_FOR_SKETCH_KINDS.items():
         if name in given:
-            paynt.utils.error_handling.require_sketch_kind(names[name], feature_kind, kinds)
+            paynt.utils.error_handling.require_sketch_kind(names[name], sketch_kind, kinds)
     for name, (needed, value) in OPTIONS_FOR_OPTIONS.items():
         if name not in given:
             continue
         if needed not in given or (value is not None and context.params[needed] != value):
             together = names[needed] if value is None else f"{names[needed]} {value}"
             raise paynt.utils.error_handling.InvalidInputError(f"{names[name]} applies only together with {together}")
+
+
+def ar_settings_given(**settings: Any) -> dict[str, Any]:
+    """The AR search settings given on the command line (see paynt.synthesizer._cli): the others keep the defaults of SynthesizerAR."""
+    context = get_current_context()
+    return {name: value for name, value in settings.items() if context.get_parameter_source(f"ar_{name}") is not ParameterSource.DEFAULT}
 
 
 @contextlib.contextmanager

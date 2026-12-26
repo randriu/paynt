@@ -4,7 +4,7 @@
 [![CI (Stable & Fetched)](https://github.com/randriu/paynt/actions/workflows/ci_stable.yml/badge.svg?branch=master)](https://github.com/randriu/paynt/actions/workflows/ci_stable.yml)
 [![PyPI - Version](https://img.shields.io/pypi/v/paynt)](https://pypi.org/project/paynt/)
 
-PAYNT (Probabilistic progrAm sYNThesizer) is a tool for the automated synthesis of probabilistic programs. PAYNT takes a program with holes (a so-called sketch) and a PCTL specification, and outputs a concrete hole assignment that yields a satisfying program, if such an assignment exists. PAYNT also supports the synthesis of finite-state controllers for POMDPs, Dec-POMDPs and one-sided POSMGs, synthesis of decision trees for MDPs and synthesis of policy trees for families of MDPs. Internally, PAYNT interprets the incomplete probabilistic program as a family of Markov chains and uses state-of-the-art synthesis methods on top of the model checker [Storm](https://github.com/moves-rwth/storm) to identify satisfying realization. PAYNT is implemented in Python and uses [stormpy](https://github.com/moves-rwth/stormpy), Python bindings for Storm. PAYNT is hosted on [github](https://github.com/randriu/paynt).
+PAYNT (Probabilistic progrAm sYNThesizer) is a tool for the automated synthesis of probabilistic programs. PAYNT takes a program with holes (a so-called sketch) and a PCTL specification, and outputs a concrete hole assignment that yields a satisfying program, if such an assignment exists. PAYNT also supports the synthesis of finite-state controllers for POMDPs, Dec-POMDPs and one-sided POSMGs, synthesis of decision trees for (PO)MDPs and synthesis of policy trees for families of MDPs. Internally, PAYNT interprets the incomplete probabilistic program as a family of Markov chains and uses state-of-the-art synthesis methods on top of the model checker [Storm](https://github.com/moves-rwth/storm) to identify satisfying realization. PAYNT is implemented in Python and uses [stormpy](https://github.com/moves-rwth/stormpy), Python bindings for Storm. PAYNT is hosted on [github](https://github.com/randriu/paynt).
 
 PAYNT is described in 
 - [1] PAYNT: A Tool for Inductive Synthesis of Probabilistic Programs by Roman Andriushchenko, Milan Ceska, Sebastian Junges, Joost-Pieter Katoen and Simon Stupinsky. In: CAV'21.
@@ -81,6 +81,15 @@ where ``PROJECT`` is the path to the benchmark folder and the most important opt
 - ``--forall REGEX``: the parameters whose names match are universally quantified: a design fixes the others and must satisfy the specification for every value of these, and its value is the worst over them (robust synthesis)
 
 Interrupting with SIGINT during the synthesis stops it as the time limit does: PAYNT reports the best design found so far (exit status 130).
+
+Options of the AR search (also the AR part of Hybrid; every switch is on by default and has a ``--no-...`` form). A search that does not read an option given is refused: Hybrid reads all but ``--ar-search`` (it is always depth first), robust AR only ``--ar-search`` and ``--ar-lazy-pruning``, and decision-tree synthesis, the policy tree and the other engines none:
+- ``--ar-search [best-first|dfs]``: with an objective, explore the open nodes by their best case or depth first [default: ``best-first``]
+- ``--ar-binary-split``: with an objective, split a node into two children rather than one per option the scheduler uses
+- ``--ar-learned-splitter``: with an objective, prefer to split on the parameters whose splits lowered the best case most so far
+- ``--ar-harmonization``: round the inconsistent scheduler of an undecided node into a design and check it
+- ``--ar-harmonization-backoff INTEGER``: after a rounded design that is not accepted, double the number of nodes until the next one, up to this many (0: round at every node) [default: 64]
+- ``--ar-order-children``: without an objective, explore first the child with the option the scheduler uses most
+- ``--ar-lazy-pruning``: discard a node whose inherited best case cannot improve the optimum, without checking it
 
 Options associated with the synthesis of finite-state controllers (FSCs) for a POMDP include:
 - ``--fsc-memory-size INTEGER``    implicit memory size for (Dec-)POMDP FSCs [default: 1]

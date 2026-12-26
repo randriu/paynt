@@ -166,6 +166,20 @@ class SubmodelBuilder:
         components = stormpy.models.SparseModelComponents(tm, mdp.labeling, mdp.reward_models)
         return stormpy.models.SparseDtmc(components)
 
+    @staticmethod
+    def pomdp_to_mdp(pomdp: Any) -> Any:
+        """The MDP of a POMDP: its states, choices, labels, rewards and state valuations, without the observations."""
+        components = stormpy.models.SparseModelComponents(
+            transition_matrix=pomdp.transition_matrix, state_labeling=pomdp.labeling, reward_models=pomdp.reward_models
+        )
+        if pomdp.has_choice_labeling():
+            components.choice_labeling = pomdp.choice_labeling
+        if pomdp.has_state_valuations():
+            components.state_valuations = pomdp.state_valuations
+        if pomdp.has_choice_origins():
+            components.choice_origins = pomdp.choice_origins
+        return stormpy.models.SparseMdp(components)
+
 
 class ModelIndex:
     """Stateless helpers for converting between scheduler/choice representations over a model's index space, for generic graph queries on a stormpy model, and

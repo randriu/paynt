@@ -5,6 +5,7 @@
 #include <storm/storage/BitVector.h>
 
 #include <cstdint>
+#include <map>
 #include <vector>
 #include <memory>
 
@@ -43,6 +44,10 @@ public:
     BitVector selectCompatibleChoices(Family const& subfamily, BitVector const& base_choices) const;
     /** For each hole, collect options (colors) involved in any of the given choices. */
     std::vector<std::vector<uint64_t>> collectHoleOptions(BitVector const& choices) const;
+    /** For each hole, the options in the colors of the given choices, each with the sum of the weights of these choices and their number. */
+    std::vector<std::map<uint64_t,std::pair<double,uint64_t>>> collectHoleOptionWeights(
+        std::vector<uint64_t> const& choices, std::vector<double> const& weights
+    ) const;
 
     /** The given states in which some member of the family enables none of the state's choices. */
     std::vector<uint64_t> statesWithoutChoice(Family const& subfamily, std::vector<uint64_t> const& states) const;

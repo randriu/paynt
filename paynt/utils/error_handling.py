@@ -422,6 +422,14 @@ def require_robust_search_options(task: paynt.task.SynthesisTask, method: str, s
         require_unsound_mode(sound, f"{what} with engine {method!r}", "its worst cases are not certified by bounds", "use --engine smpmc")
 
 
+def require_search_settings_read(settings: dict[str, Any], read: Sequence[str], what: str) -> None:
+    """Raise InvalidInputError for an AR search setting (see paynt.synthesizer._cli) that was given, but that the search of what (a noun phrase) does not
+    read."""
+    for name in settings:
+        if name not in read:
+            raise InvalidInputError(f"--ar-{name.replace('_', '-')} does not apply to {what}, whose search does not read it")
+
+
 def require_robust_result_to_verify(verify_robust: bool, method: str, has_forall: bool) -> None:
     """Raise ValueError for --smpmc-verify-robust where there is no robust result of SMPMC to verify."""
     if verify_robust and (method != "smpmc" or not has_forall):
@@ -484,6 +492,43 @@ def require_supported_method(method: str, supported: Sequence[str], what: str) -
         raise InvalidInputError(f"{what} supports engine {_one_of([repr(name) for name in supported])}, got {method!r}")
 
 
+def require_mdp_for_dtnest(is_pomdp: bool) -> None:
+    """Raise UnsupportedError for dtnest on a POMDP: it takes the best scheduler of the MDP as the tree to approximate, which a tree over the observations need
+    not come close to."""
+    if is_pomdp:
+        raise UnsupportedError(
+            "dtnest does not support POMDPs: it accepts only trees close to the value of the best scheduler of the MDP, which a tree over the observations "
+            "need not reach; use decision-tree synthesis without --dtnest"
+        )
+
+
+def require_pomdp_for_fsc_with_trees(is_pomdp: bool, fsc_with_trees: bool) -> None:
+    """Raise UnsupportedError for --fsc-with-trees on an MDP, which has no FSCs."""
+    if fsc_with_trees and not is_pomdp:
+        raise UnsupportedError("--fsc-with-trees synthesizes an FSC of a POMDP: use --tree-depth alone for an MDP")
+
+
+def require_observation_valuations(pomdp: Any) -> None:
+    """Raise InvalidInputError for a tree over a POMDP without observation valuations (a DRN model has none): the tree has nothing to read."""
+    if not pomdp.has_observation_valuations():
+        raise InvalidInputError(
+            "decision-tree synthesis of a POMDP reads its observation valuations, which this POMDP does not have (a DRN model has none): "
+            "give it as a PRISM program, or drop --tree-depth to synthesize an FSC"
+        )
+
+
+def require_no_tree_depth(tree_depth_given: bool, what: str) -> None:
+    """Raise UnsupportedError for --tree-depth on a model that decision-tree synthesis does not support, which would otherwise ignore it."""
+    if tree_depth_given:
+        raise UnsupportedError(f"decision-tree synthesis does not support {what}: drop --tree-depth to synthesize an FSC")
+
+
+def require_scheduler_mapping_without_memory(memory_size: int, scheduler_path: str | None) -> None:
+    """Raise UnsupportedError for mapping a scheduler to a tree over a POMDP with memory: the scheduler has none."""
+    if memory_size > 1 and scheduler_path is not None:
+        raise UnsupportedError("--tree-map-scheduler maps a scheduler without memory: use it without --fsc-memory-size")
+
+
 def require_method_ar(method: str, what: str, reason: str) -> None:
     """Raise ValueError unless method is "ar", the only engine that what (a noun phrase, e.g. "mapping a scheduler to a tree") runs, for the given reason."""
     if method != "ar":
@@ -494,6 +539,7 @@ def require_method_ar(method: str, what: str, reason: str) -> None:
 SKETCH_KINDS = {
     "generic": "a Markov chain sketch",
     "dt": "an MDP without holes (decision-tree synthesis)",
+    "dt_pomdp": "a POMDP given --tree-depth (decision-tree synthesis)",
     "family": "an MDP sketch (a family of MDPs)",
     "pomdp": "a POMDP",
     "decpomdp": "a Dec-POMDP",
@@ -502,11 +548,18 @@ SKETCH_KINDS = {
 }
 
 
-def require_sketch_kind(option: str, feature_kind: str, kinds: Sequence[str]) -> None:
-    """Raise ValueError if option, a command-line option that was given, does not apply to a sketch of feature_kind, only to those of the given kinds."""
-    if feature_kind not in kinds:
+def sketch_kind(colored_mdp_factory: Any) -> str:
+    """The kind of sketch the factory makes, as SKETCH_KINDS names it: its feature_kind, except that a POMDP given to decision-tree synthesis is "dt_pomdp"."""
+    kind: str = colored_mdp_factory.feature_kind
+    return "dt_pomdp" if kind == "dt" and getattr(colored_mdp_factory, "is_pomdp", False) else kind
+
+
+def require_sketch_kind(option: str, sketch_kind: str, kinds: Sequence[str]) -> None:
+    """Raise ValueError if option, a command-line option that was given, does not apply to a sketch of this kind (see SKETCH_KINDS), only to those of the given
+    kinds."""
+    if sketch_kind not in kinds:
         applies_to = _one_of([SKETCH_KINDS[kind] for kind in kinds])
-        raise InvalidInputError(f"{option} does not apply to {SKETCH_KINDS[feature_kind]}, only to {applies_to}")
+        raise InvalidInputError(f"{option} does not apply to {SKETCH_KINDS[sketch_kind]}, only to {applies_to}")
 
 
 def _one_of(names: Sequence[str]) -> str:

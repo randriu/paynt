@@ -9,6 +9,7 @@ import paynt.synthesizer.forall
 import paynt.synthesizer.synthesizer
 import paynt.synthesizer.synthesizer_ar
 import paynt.synthesizer.synthesizer_ar_robust
+import paynt.utils.error_handling
 
 from tests.helpers.models import load_colored_mdp, load_sketch
 
@@ -177,6 +178,20 @@ class TestRobustAr:
     def test_a_game_keeps_its_bound(self, posmg_test_game):
         synthesizer = paynt.synthesizer.synthesizer.Synthesizer.for_method(posmg_test_game.colored_mdp, posmg_test_game.task, "ar")
         assert type(synthesizer) is paynt.synthesizer.synthesizer_ar.SynthesizerAR
+
+    @pytest.mark.parametrize("search", ["best-first", "dfs"])
+    @pytest.mark.parametrize(("props_name", "worst_case"), [("sketch.props", 0.45), ("min.props", 0.36)])
+    def test_either_order_of_the_open_nodes_finds_the_worst_case(self, search, props_name, worst_case):
+        colored_mdp, task = load_colored_mdp("tests/mdp-family-correlated", props_name=props_name)
+        task.ar_settings = {"search": search}
+        result = run(paynt.mdp_family.robust.robust_colored_mdp(colored_mdp), task, "ar")
+        assert result.value == pytest.approx(worst_case, abs=1e-4)
+
+    def test_a_search_setting_it_does_not_read_is_refused(self):
+        colored_mdp, task = load_colored_mdp("tests/mdp-family-correlated")
+        task.ar_settings = {"binary_split": False}
+        with pytest.raises(paynt.utils.error_handling.InvalidInputError, match=r"--ar-binary-split does not apply to AR \(robust\)"):
+            paynt.synthesizer.synthesizer.Synthesizer.for_method(paynt.mdp_family.robust.robust_colored_mdp(colored_mdp), task, "ar")
 
     def test_it_finds_the_robust_policy(self, mdp_family_rocks_4_2):
         colored_mdp = paynt.mdp_family.robust.robust_colored_mdp(mdp_family_rocks_4_2.colored_mdp)

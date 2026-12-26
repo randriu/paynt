@@ -360,6 +360,7 @@ void bindings_coloring(py::module& m) {
             py::overload_cast<synthesis::Family const&, storm::storage::BitVector const&>(&synthesis::Coloring::selectCompatibleChoices, py::const_)
         )
         .def("collectHoleOptions", &synthesis::Coloring::collectHoleOptions)
+        .def("collectHoleOptionWeights", &synthesis::Coloring::collectHoleOptionWeights)
         .def("statesWithoutChoice", &synthesis::Coloring::statesWithoutChoice)
         .def("groupsWithoutChoice", &synthesis::Coloring::groupsWithoutChoice)
         ;
@@ -369,7 +370,7 @@ void bindings_coloring(py::module& m) {
             std::vector<uint64_t> const&,
             std::vector<uint64_t> const&,
             uint64_t, uint64_t,
-            storm::storage::sparse::Valuations const&,
+            std::vector<std::vector<int64_t>> const&,
             storm::storage::BitVector const&,
             std::vector<std::string> const&,
             std::vector<std::vector<int64_t>> const&,

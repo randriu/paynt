@@ -40,6 +40,8 @@ class RobustSearchNode(paynt.synthesizer.search_node.SearchNode):
 
 class SynthesizerARRobust(paynt.synthesizer.synthesizer_ar.SynthesizerAR):
     search_node_type = RobustSearchNode
+    # it checks and splits the nodes its own way, only the order of the open nodes and lazy pruning are those of AR
+    search_settings = ("search", "lazy_pruning")
 
     def __init__(self, colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask):
         super().__init__(colored_mdp, task)
@@ -135,7 +137,8 @@ class SynthesizerARRobust(paynt.synthesizer.synthesizer_ar.SynthesizerAR):
         # a best case taken by several designs, then best cases of different designs
         for mdp, prop, result, selection in best_cases:
             if any(len(options) > 1 for options in selection):
-                scores = paynt.synthesizer.synthesizer_ar.scheduler_scores(self.colored_mdp, self.task, mdp, prop, result.result, selection)
+                best_case = paynt.specification.property_result.MdpPropertyResult(prop, primary=result, primary_selection=selection)
+                scores = paynt.synthesizer.synthesizer_ar.scheduler_scores(self.colored_mdp, self.task, mdp, best_case)
                 assert scores is not None
                 node.splitter = paynt.utils.scoring.parameters_with_max_score(scores)[0]
                 node.used_options = selection[node.splitter]

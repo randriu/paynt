@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import collections
+from collections.abc import Callable
 import copy
 import math
+import time
 from typing import Any
 
 import paynt.colored_mdp
@@ -22,30 +25,72 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+def expected_visits(task: paynt.task.SynthesisTask, mdp: Any, result: paynt.specification.property_result.MdpPropertyResult) -> list[float]:
+    """The expected visits of the states of mdp under the scheduler of the best case of result (cached on result)."""
+    if result.expected_visits is None:
+        choices = result.primary.result.get_scheduler().compute_action_support(mdp.model.nondeterministic_choice_indices)
+        visits = paynt.model.model.ModelIndex.compute_expected_visits(mdp.model, result.prop, choices, disable_expected_visits=task.disable_expected_visits)
+        # a heuristic, which needs no exact numbers
+        result.expected_visits = [float(value) for value in visits] if result.prop.use_exact else visits
+    return result.expected_visits
+
+
+def option_weights(
+    colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask, mdp: Any, result: paynt.specification.property_result.MdpPropertyResult
+) -> dict[int, dict[int, tuple[float, int]]]:
+    """For each parameter the scheduler of the best case of result uses with several options, the weight of each of them: the expected visits of the states
+    where the scheduler's choice has the option, and the number of these states (cached on result)."""
+    if result.option_weights is None:
+        assert result.primary_selection is not None
+        visits = expected_visits(task, mdp, result)
+        scheduler = result.primary.result.get_scheduler()
+        choices, weights = [], []
+        for state, choice in enumerate(paynt.model.model.ModelIndex.scheduler_choices(scheduler, mdp.model, mdp.underlying_mdp_choice_map)):
+            # a state the scheduler does not reach is never visited
+            if choice is not None and visits[state] != 0:
+                choices.append(choice)
+                weights.append(visits[state])
+        option_weights = colored_mdp.coloring.collectHoleOptionWeights(choices, weights)
+        result.option_weights = {parameter: option_weights[parameter] for parameter, options in enumerate(result.primary_selection) if len(options) > 1}
+    return result.option_weights
+
+
+def round_scheduler(
+    colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask, mdp: Any, result: paynt.specification.property_result.MdpPropertyResult
+) -> list[list[int]]:
+    """A design close to the inconsistent scheduler of the best case of result: each parameter it uses with several options takes the one with the most weight
+    (see option_weights)."""
+    assert result.primary_selection is not None
+    selection = [list(options) for options in result.primary_selection]
+    for parameter, weights in option_weights(colored_mdp, task, mdp, result).items():
+        selection[parameter] = [max(selection[parameter], key=lambda option: weights.get(option, (0.0, 0)))]
+    return selection
+
+
 def scheduler_scores(
-    colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask, mdp: Any, prop: Any, result: Any, selection: list[list[int]]
+    colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask, mdp: Any, result: paynt.specification.property_result.MdpPropertyResult
 ) -> dict[int, float] | None:
-    inconsistent_assignments = {parameter: options for parameter, options in enumerate(selection) if len(options) > 1}
+    prop = result.prop
+    assert result.primary_selection is not None
+    inconsistent_assignments = {parameter: options for parameter, options in enumerate(result.primary_selection) if len(options) > 1}
     if prop.is_conditional:
         # Storm gives no state values for it
-        return paynt.utils.conditional.backward_scores(colored_mdp, mdp, prop, result.get_scheduler(), inconsistent_assignments)
-    choice_values = paynt.model.model.ModelIndex.choice_values(mdp.model, prop, result.get_value_vector())
-    choices = result.get_scheduler().compute_action_support(mdp.model.nondeterministic_choice_indices)
-    expected_visits = paynt.model.model.ModelIndex.compute_expected_visits(mdp.model, prop, choices, disable_expected_visits=task.disable_expected_visits)
+        return paynt.utils.conditional.backward_scores(colored_mdp, mdp, prop, result.primary.result.get_scheduler(), inconsistent_assignments)
+    choice_values = paynt.model.model.ModelIndex.choice_values(mdp.model, prop, result.primary.result.get_value_vector())
     if prop.use_exact:
         # a heuristic, which needs no exact numbers
         choice_values = [float(value) for value in choice_values]
-        expected_visits = [float(value) for value in expected_visits]
+    visits = expected_visits(task, mdp, result)
     # POMDP has a specialized, hand-optimized scorer for the common posterior-unaware case; every other
     # colored-MDP variant (and posterior-aware POMDPs) uses the generic implementation. Dispatched by
     # feature_kind, not an isinstance check, so this module never needs to import paynt.pomdp.
     if colored_mdp.feature_kind == "pomdp" and not colored_mdp.feature_info.posterior_aware:
         scores = paynt.utils.scoring.estimate_scheduler_difference_pomdp(
-            colored_mdp, mdp.model, mdp.underlying_mdp_choice_map, inconsistent_assignments, choice_values, expected_visits
+            colored_mdp, mdp.model, mdp.underlying_mdp_choice_map, inconsistent_assignments, choice_values, visits
         )
     else:
         scores = paynt.utils.scoring.estimate_scheduler_difference(
-            colored_mdp, mdp.model, mdp.underlying_mdp_choice_map, inconsistent_assignments, choice_values, expected_visits
+            colored_mdp, mdp.model, mdp.underlying_mdp_choice_map, inconsistent_assignments, choice_values, visits
         )
     return scores
 
@@ -60,7 +105,7 @@ def scheduler_scores_combined(colored_mdp: paynt.colored_mdp.ColoredMdp, task: p
     for result in results:
         if all(len(options) <= 1 for options in result.primary_selection):
             continue
-        scores = scheduler_scores(colored_mdp, task, mdp, result.prop, result.primary.result, result.primary_selection)
+        scores = scheduler_scores(colored_mdp, task, mdp, result)
         assert scores is not None
         for parameter, score in scores.items():
             if parameter not in combined or score > combined[parameter]:
@@ -106,14 +151,59 @@ def _without_forall(colored_mdp: paynt.colored_mdp.ColoredMdp, result: Any) -> A
     return masked
 
 
+def order_by_weight(
+    colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask, mdp: Any, results: list[Any], splitter: int, options: list[int]
+) -> list[int]:
+    """The options, the one the schedulers of the results use with the most weight last (see option_weights), so that the depth-first search takes it first."""
+    total = summed_option_weights(colored_mdp, task, mdp, results, splitter)
+    # stable: options of equal weight keep their order
+    return sorted(options, key=lambda option: total.get(option, (0.0, 0)))
+
+
+def summed_option_weights(
+    colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask, mdp: Any, results: list[Any], splitter: int
+) -> dict[int, tuple[float, int]]:
+    """The weights of the options of splitter (see option_weights), summed over the results whose scheduler uses it with several options."""
+    total: dict[int, tuple[float, int]] = {}
+    for result in results:
+        if len(result.primary_selection[splitter]) <= 1 or not can_round(colored_mdp, result.prop):
+            continue
+        for option, (weight, count) in option_weights(colored_mdp, task, mdp, result)[splitter].items():
+            previous = total.get(option, (0.0, 0))
+            total[option] = (previous[0] + weight, previous[1] + count)
+    return total
+
+
+def binary_suboptions(options: list[int], used: list[int], weights: dict[int, tuple[float, int]]) -> list[list[int]]:
+    """Two suboptions of a parameter with these options, of which the schedulers use several (with these weights, see option_weights): the other used options,
+    and last the heaviest used option with the unused ones."""
+    assert len(used) > 1
+    heaviest = sorted(used, key=lambda option: weights.get(option, (0.0, 0)))[-1]
+    unused = [option for option in options if option not in used]
+    return [sorted(option for option in used if option != heaviest), sorted([heaviest] + unused)]
+
+
+def can_round(colored_mdp: paynt.colored_mdp.ColoredMdp, prop: Any) -> bool:
+    """Whether option_weights can read the scheduler of prop: not the scheduler with memory of a conditional property, nor a game's."""
+    return not prop.is_conditional and colored_mdp.feature_kind not in ("posmg", "dt")
+
+
 def split_parameter_space(
-    colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask, node: paynt.synthesizer.search_node.SearchNode
+    colored_mdp: paynt.colored_mdp.ColoredMdp,
+    task: paynt.task.SynthesisTask,
+    node: paynt.synthesizer.search_node.SearchNode,
+    order_children: bool = False,
+    binary: bool = False,
+    score_factor: Callable[[int], float] | None = None,
 ) -> list[paynt.synthesizer.search_node.SearchNode]:
     """AR splitting step: pick a parameter to split node's parameter_space on and split its options into subspaces, wrapped as child search nodes.
 
     :param colored_mdp: anything exposing .parameter_space/.coloring -- any ColoredMdp qualifies
     :param task: the SynthesisTask currently being solved (not read from colored_mdp -- it doesn't carry one)
     :param node: the SearchNode currently being split
+    :param order_children: whether the child with the option the schedulers use most (see option_weights) comes last, to be explored first
+    :param binary: split into two children (see binary_suboptions) rather than the options the schedulers use one per child (and the others into one more)
+    :param score_factor: what the score of each parameter is multiplied by when the parameter to split on is chosen by the scores
     """
     mdp = node.mdp
     assert mdp is not None
@@ -130,12 +220,16 @@ def split_parameter_space(
     disagreements = paynt.utils.scoring.compute_incompatibility_levels([result.primary_selection for result in candidates])
 
     used_options: list[int]
+    # the parameter split on and its score, if chosen by the scores
+    prediction: tuple[int, float] | None = None
     if disagreements:
         splitter = paynt.utils.scoring.parameters_with_max_incompatibility(disagreements)[0]
         used_options = disagreements[splitter]
     elif scores := scheduler_scores_combined(colored_mdp, task, mdp, results):
         # (ii) v(h) aggregated across every still-relevant property
-        splitter = paynt.utils.scoring.parameters_with_max_score(scores)[0]
+        adjusted = {parameter: score * score_factor(parameter) for parameter, score in scores.items()} if score_factor is not None else scores
+        splitter = paynt.utils.scoring.parameters_with_max_score(adjusted)[0]
+        prediction = (splitter, scores[splitter])
         # order-preserving union across contributing properties -- NOT sorted(set(...)): suboptions_enumerate
         # builds one singleton bucket per entry in the given order, so reordering would silently change DFS
         # exploration order for multi-constraint specs and, more importantly, must reproduce
@@ -146,31 +240,78 @@ def split_parameter_space(
                 for option in result.primary_selection[splitter]:
                     if option not in used_options:
                         used_options.append(option)
+        if order_children:
+            used_options = order_by_weight(colored_mdp, task, mdp, results, splitter, used_options)
     else:
         # (iii) every scheduler left is one design, which does not settle the node (it violates a constraint, its value is not valid, or it is skipped): set
         # it apart
         return node.split(*set_design_apart(colored_mdp, node, candidates[0] if candidates else None))
 
-    if len(used_options) > 1:
-        core_suboptions, other_suboptions = node.parameter_space.suboptions_enumerate(splitter, used_options)
+    if len(used_options) > 1 and binary:
+        weights = summed_option_weights(colored_mdp, task, mdp, results, splitter)
+        suboptions = binary_suboptions(node.parameter_space.parameter_options(splitter), used_options, weights)
     else:
-        assert node.parameter_space.parameter_num_options(splitter) > 1
-        core_suboptions = node.parameter_space.suboptions_half(splitter)
-        other_suboptions = []
-
-    if len(other_suboptions) == 0:
-        suboptions = core_suboptions
-    else:
-        suboptions = [other_suboptions] + core_suboptions  # DFS solves core first
+        if len(used_options) > 1:
+            core_suboptions, other_suboptions = node.parameter_space.suboptions_enumerate(splitter, used_options)
+        else:
+            assert node.parameter_space.parameter_num_options(splitter) > 1
+            core_suboptions = node.parameter_space.suboptions_half(splitter)
+            other_suboptions = []
+        if len(other_suboptions) == 0:
+            suboptions = core_suboptions
+        else:
+            suboptions = [other_suboptions] + core_suboptions  # DFS solves core first
 
     # construct corresponding child search nodes (SearchNode.split snapshots node's ParentInfo-relevant
     # state and hands it to each freshly-split child, same as add_parent_info used to do manually here)
-    return node.split(splitter, suboptions)
+    children = node.split(splitter, suboptions)
+    for child in children:
+        child.split_prediction = prediction
+    return children
 
 
 class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
+    # search heuristics
+    # round the inconsistent scheduler of an undecided node into a design and check it (see round_scheduler)
+    harmonization = True
+    # if positive, a rounded design that is not accepted doubles the number of nodes until the next is tried, up to this many; one that is accepted resets it
+    harmonization_backoff = 64
+    # without an objective, explore first the child with the option the scheduler uses most (see order_by_weight); with one it misleads the search
+    order_children = True
+    # skip a node whose parent's best case no longer beats the optimum, without checking it
+    lazy_pruning = True
+    # with an objective, the order of the open nodes: "dfs", or "best-first" (see BestFirst, synthesize_one_eagerly), which checks the children of a node as
+    # soon as it is explored, so that each one waits ordered by its own best case, and dives into them while they may reach the optimum; without one, always
+    # depth first
+    search = "best-first"
+    # with an objective, split a node into two children (see binary_suboptions) rather than one per option the scheduler uses; without one, always one per
+    # option
+    binary_split = True
+    # with an objective, scale the score of each parameter by how much its splits lowered the best case so far, per unit of their score, against all splits
+    # (see split_score_factor)
+    learned_splitter = True
+    # the settings above that the search reads (see paynt.synthesizer._cli): one given that it does not is refused
+    search_settings: tuple[str, ...] = (
+        "search",
+        "binary_split",
+        "learned_splitter",
+        "harmonization",
+        "harmonization_backoff",
+        "order_children",
+        "lazy_pruning",
+    )
+
     def __init__(self, colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask):
         super().__init__(colored_mdp, task)
+        # what the heuristics did, for experiments
+        self.search_counters: collections.Counter[str] = collections.Counter()
+        # learned_splitter: per parameter (None: all of them), the sums of the drops of the best case its splits caused and of the scores they were chosen by,
+        # and how many
+        self.split_drops: dict[int | None, tuple[float, float, int]] = {}
+        # harmonization_backoff: the nodes between two rounded designs, and those left until the next one
+        self.harmonization_interval = 1
+        self.harmonization_countdown = 0
+        self.apply_search_settings(task.ar_settings)
         paynt.utils.error_handling.require_no_step_bounds(
             task.specification,
             "AR (also inside hybrid)",
@@ -235,13 +376,17 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             # a design the best case comes from may satisfy the whole specification, which says nothing about the other designs
             result.primary_selection, consistent = self.design_selection(node, result.primary.result, constraint)
             assignment = node.parameter_space.assume_options_copy(result.primary_selection) if consistent else None
-            design = self.check_design(assignment) if assignment is not None else None
+            design = self.check_design(assignment, node) if assignment is not None else None
             if design is not None:
                 accepting, value = design.accepting_dtmc(spec)
                 better = admissible_assignment is None or (spec.optimality is not None and value is not None and spec.optimality.op(value, admissible_value))
                 if accepting and better:
                     admissible_assignment, admissible_value = assignment, value
 
+            if spec.optimality is None and len(node.constraint_indices) == 1 and not constraint.best_case_is_unknown(result.primary.value):
+                # the only constraint left, without an objective: the worst case could only show that every design satisfies it, while one design is all the
+                # search needs; it nearly never does, and a split finds such a design as soon (measured)
+                continue
             # the worst case: if it satisfies the constraint, every design does; over every choice, also those of a game's opponent
             result.secondary = mdp.model_check_property(constraint, alt=True)
             if mdp.is_deterministic and result.primary.value != result.secondary.value:
@@ -257,6 +402,8 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
 
         spec_result = paynt.specification.property_result.MdpSpecificationResult()
         spec_result.constraints_result = paynt.specification.property_result.ConstraintsResult(results)
+        if self.harmonization and spec.optimality is None and admissible_assignment is None and spec_result.constraints_result.sat is None:
+            admissible_assignment = self.harmonize_constraints(node, results)
 
         if spec.optimality is not None and spec_result.constraints_result.sat is not False:
             spec_result.optimality_result = self.check_objective(node, model, several_designs)
@@ -264,11 +411,11 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             # every design satisfies every constraint: any one that is not skipped will do
             if self.forall is not None:
                 assignment = paynt.synthesizer.forall.pick_design(self.colored_mdp, node.parameter_space)
-                if self.check_design(assignment) is not None:
+                if self.check_design(assignment, node) is not None:
                     admissible_assignment = assignment
             else:
                 assignment = node.parameter_space.pick_any()
-                if not several_designs or self.build_design(assignment) is not None:
+                if not several_designs or self.build_design(assignment, node) is not None:
                     admissible_assignment = assignment
 
         spec_result.evaluate(admissible_assignment, admissible_value)
@@ -278,19 +425,29 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             spec_result.can_improve = False
         node.analysis_result = spec_result
 
-    def build_design(self, assignment: paynt.parameter_space.parameter_space.ParameterSpace) -> paynt.model.model.SubMdp | None:
-        """The model of a design of a node with several designs, or None if the design is skipped, which the other designs of the node need not be."""
+    def build_design(
+        self, assignment: paynt.parameter_space.parameter_space.ParameterSpace, node: paynt.synthesizer.search_node.SearchNode | None = None
+    ) -> paynt.model.model.SubMdp | None:
+        """The model of a design of a node with several designs, or None if the design is skipped, which the other designs of the node need not be.
+
+        :param node: the node, whose selected choices hold those of the design
+        """
         try:
-            return self.colored_mdp.build_assignment(assignment)
+            return self.colored_mdp.build_assignment(assignment, node.selected_choices if node is not None else None)
         except paynt.utils.error_handling.DeadlockedDesigns:
             return None
 
-    def check_design(self, assignment: paynt.parameter_space.parameter_space.ParameterSpace) -> paynt.specification.property_result.SpecificationResult | None:
+    def check_design(
+        self, assignment: paynt.parameter_space.parameter_space.ParameterSpace, node: paynt.synthesizer.search_node.SearchNode
+    ) -> paynt.specification.property_result.SpecificationResult | None:
         """The result of a design of a node with several designs, or None if the design is skipped; with universally quantified parameters, in its worst case,
-        and None if it gets stuck for some of their values."""
+        and None if it gets stuck for some of their values.
+
+        :param node: the node, whose selected choices hold those of the design
+        """
         if self.forall is not None:
             return self.forall.check(assignment, stat=self.stat).result
-        design = self.build_design(assignment)
+        design = self.build_design(assignment, node)
         return None if design is None else design.check_specification(self.task.specification)
 
     def design_selection(self, node: paynt.synthesizer.search_node.SearchNode, scheduler_result: Any, prop: Any) -> tuple[list[list[int]], bool]:
@@ -352,12 +509,17 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         if several_designs:
             result.primary_selection, consistent = self.design_selection(node, result.primary.result, opt)
             if not consistent:
+                found = self.harmonize(node, result) if self.harmonization else None
+                if found is not None:
+                    result.improving_assignment, result.improving_value = found
+                    # no design of the node does better than its best case
+                    result.can_improve = opt.meets_op(result.primary.optimistic_value, result.improving_value)
                 return result
             assignment = node.parameter_space.assume_options_copy(result.primary_selection)
         else:
             assignment = node.parameter_space
         # the design the best case comes from, the best design of the node
-        res = self.check_design(assignment)
+        res = self.check_design(assignment, node)
         if res is None:
             # it is skipped, the other designs may not be (the node of a single design that is skipped is never checked)
             return result
@@ -386,6 +548,53 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         # else it improves the optimum (or may) but violates a constraint (or may), which other designs may satisfy
         return result
 
+    def harmonize(
+        self, node: paynt.synthesizer.search_node.SearchNode, result: paynt.specification.property_result.MdpPropertyResult
+    ) -> tuple[paynt.parameter_space.parameter_space.ParameterSpace, Any] | None:
+        """Round the inconsistent scheduler of the best case of result into a design of the node (see round_scheduler) and check it.
+
+        :return: the design and its value of the objective if it satisfies the specification (with an objective, improves the optimum), else None
+        """
+        if not can_round(self.colored_mdp, result.prop):
+            return None
+        if self.harmonization_backoff > 0 and self.harmonization_countdown > 0:
+            self.harmonization_countdown -= 1
+            return None
+        assert node.mdp is not None
+        start = time.perf_counter()
+        selection = round_scheduler(self.colored_mdp, self.task, node.mdp, result)
+        for parameter in self.colored_mdp.forall_parameters:
+            # a design leaves them open (see design_selection)
+            selection[parameter] = node.parameter_space.parameter_options(parameter)
+        assignment = node.parameter_space.assume_options_copy(selection)
+        self.search_counters["rounded designs"] += 1
+        res = self.check_design(assignment, node)
+        spec = self.task.specification
+        accepting, value = res.accepting_dtmc(spec) if res is not None else (False, None)
+        self.search_counters["harmonization ms"] += round(1000 * (time.perf_counter() - start))
+        if self.harmonization_backoff > 0:
+            self.harmonization_interval = 1 if accepting else min(2 * self.harmonization_interval, self.harmonization_backoff)
+            self.harmonization_countdown = self.harmonization_interval - 1
+        if not accepting:
+            return None
+        self.search_counters["rounded designs accepted"] += 1
+        return assignment, value
+
+    def harmonize_constraints(
+        self, node: paynt.synthesizer.search_node.SearchNode, results: list[paynt.specification.property_result.MdpPropertyResult | None]
+    ) -> paynt.parameter_space.parameter_space.ParameterSpace | None:
+        """A design of the node that satisfies the constraints, found by rounding the inconsistent scheduler of an undecided one (see harmonize), else None."""
+        for result in results:
+            if result is None or result.sat is not None or result.primary_selection is None:
+                continue
+            if all(len(options) <= 1 for options in result.primary_selection):
+                # consistent: its design was checked already
+                continue
+            found = self.harmonize(node, result)
+            if found is not None:
+                return found[0]
+        return None
+
     def check_conditional_objective(
         self, node: paynt.synthesizer.search_node.SearchNode, model: paynt.model.model.Mdp
     ) -> paynt.specification.property_result.MdpOptimalityResult:
@@ -411,7 +620,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             if not consistent:
                 return result
             assignment = node.parameter_space.assume_options_copy(result.primary_selection)
-            design = self.build_design(assignment)
+            design = self.build_design(assignment, node)
             if design is None:
                 # it is skipped, the other designs may not be
                 return result
@@ -466,26 +675,163 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             assert self.stat is not None
             self.stat.new_fsc_found(node.analysis_result.improving_value, ia, pomdp_utils.policy_size(self.colored_mdp, ia))
 
+    def apply_search_settings(self, settings: dict[str, Any]) -> None:
+        """Set the search heuristics given on the command line for this synthesizer (see paynt.synthesizer._cli)."""
+        paynt.utils.error_handling.require_search_settings_read(settings, self.search_settings, self.method_name)
+        for name, value in settings.items():
+            setattr(self, name, value)
+
+    def frontier(self) -> paynt.synthesizer.search_node.DepthFirst | paynt.synthesizer.search_node.BestFirst:
+        """The open nodes of the search, in the order of the search strategy."""
+        assert self.search in ("dfs", "best-first"), self.search
+        if self.search == "dfs" or self.task.specification.optimality is None:
+            return paynt.synthesizer.search_node.DepthFirst()
+        return paynt.synthesizer.search_node.BestFirst(self.objective_promise, self.objective_tolerance)
+
+    def signed(self, value: Any) -> float:
+        """A value of the objective, signed so that higher is better."""
+        optimality = self.task.specification.optimality
+        assert optimality is not None
+        return -float(value) if optimality.minimizing else float(value)
+
+    def objective_promise(self, node: paynt.synthesizer.search_node.SearchNode) -> float:
+        """The key of an open node, signed so that higher is better: its own best case (the one its children inherit), inf if unknown."""
+        optimality = self.task.specification.optimality
+        assert optimality is not None
+        holder = node.children[0] if node.children else node
+        bound = holder.parent_info.objective_bound if holder.parent_info is not None else None
+        if bound is None or optimality.best_case_is_unknown(bound):
+            return math.inf
+        return self.signed(bound)
+
+    def split_score_factor(self, parameter: int) -> float:
+        """learned_splitter: the drop of the best case per unit of score of the splits of parameter, against that of all splits; 1 until it has 4."""
+        drops, scores, count = self.split_drops.get(parameter, (0.0, 0.0, 0))
+        all_drops, all_scores, _ = self.split_drops.get(None, (0.0, 0.0, 0))
+        if count < 4 or drops <= 0 or scores <= 0 or all_drops <= 0:
+            return 1.0
+        return (drops / scores) / (all_drops / all_scores)
+
+    def learn_split(self, node: paynt.synthesizer.search_node.SearchNode) -> None:
+        """learned_splitter: learn from the best case of a node just checked how much the split that made it lowered the best case."""
+        prediction, node.split_prediction = node.split_prediction, None
+        optimality = self.task.specification.optimality
+        if prediction is None or optimality is None or node.parent_info is None or node.analysis_result is None:
+            return
+        parameter, score = prediction
+        parent_bound = node.parent_info.objective_bound
+        result = node.analysis_result.optimality_result
+        if score <= 0 or parent_bound is None or optimality.best_case_is_unknown(parent_bound):
+            return
+        if not isinstance(result, paynt.specification.property_result.MdpOptimalityResult) or result.primary is None:
+            return
+        best_case = result.primary.optimistic_value
+        if best_case is None or optimality.best_case_is_unknown(best_case):
+            return
+        drop = max(self.signed(parent_bound) - self.signed(best_case), 0.0)
+        # an infinite best case (e.g. every design of the child has an infinite reward) gives no rate to learn from
+        if not math.isfinite(drop):
+            return
+        for key in (parameter, None):
+            drops, scores, count = self.split_drops.get(key, (0.0, 0.0, 0))
+            self.split_drops[key] = (drops + drop, scores + score, count + 1)
+        self.search_counters["split drop samples"] += 1
+
+    def objective_tolerance(self, best: float) -> float:
+        """How much less promising than the best open node a child of the node explored last may be to be explored first: as long as it may reach the
+        optimum."""
+        optimality = self.task.specification.optimality
+        assert optimality is not None
+        if optimality.optimum is None:
+            # no optimum yet: plunge to find one
+            return math.inf
+        if not math.isfinite(best):
+            return 0.0
+        optimum = -float(optimality.optimum) if optimality.minimizing else float(optimality.optimum)
+        return max(best - optimum, 0.0)
+
+    def cannot_improve(self, node: paynt.synthesizer.search_node.SearchNode) -> bool:
+        """Whether no design of the node can improve the optimum, by the best case it inherits (see ParentInfo.objective_bound)."""
+        optimality = self.task.specification.optimality
+        if optimality is None or optimality.optimum is None or node.parent_info is None:
+            return False
+        bound = node.parent_info.objective_bound
+        return bound is not None and not optimality.best_case_is_unknown(bound) and not optimality.satisfies_threshold(bound)
+
     def synthesize_one(self, node: paynt.synthesizer.search_node.SearchNode) -> paynt.parameter_space.parameter_space.ParameterSpace | None:
-        nodes = [node]
-        while nodes:
-            if self.resource_limit_reached():
-                self.stop_with_unexplored(nodes)
-                break
-            node = nodes.pop(-1)
-            self.verify_parameter_space(node)
-            self.update_optimum(node)
-            if not self.task.specification.has_optimality and self.best_assignment is not None:
-                break
-            # break
-            assert node.analysis_result is not None
-            if node.analysis_result.can_improve is False:
-                self.explore(node.parameter_space)
-                continue
-            # undecided
-            child_nodes = self.split_undecided_space(node)
-            nodes = nodes + child_nodes
+        nodes = self.frontier()
+        if isinstance(nodes, paynt.synthesizer.search_node.BestFirst):
+            self.synthesize_one_eagerly(node, nodes)
+        else:
+            nodes.push([node])
+            while nodes:
+                if self.resource_limit_reached():
+                    self.stop_with_unexplored(nodes.open_nodes())
+                    break
+                node = nodes.pop()
+                if self.lazy_pruning and self.cannot_improve(node):
+                    self.search_counters["pruned by an inherited bound"] += 1
+                    self.explore(node.parameter_space)
+                    continue
+                self.verify_parameter_space(node)
+                self.update_optimum(node)
+                self.learn_split(node)
+                if not self.task.specification.has_optimality and self.best_assignment is not None:
+                    break
+                # break
+                assert node.analysis_result is not None
+                if node.analysis_result.can_improve is False:
+                    self.explore(node.parameter_space)
+                    continue
+                # undecided
+                nodes.push(self.split_undecided_space(node))
+        self.search_counters["largest frontier"] = max(self.search_counters["largest frontier"], nodes.max_size)
         return self.best_assignment
+
+    def synthesize_one_eagerly(self, root: paynt.synthesizer.search_node.SearchNode, nodes: paynt.synthesizer.search_node.BestFirst) -> None:
+        """synthesize_one of a best-first search: exploring a node checks all its children, and each one that is undecided is split right away and waits, with
+        its children, by its own best case."""
+        pending = [root]
+        while True:
+            checked: list[paynt.synthesizer.search_node.SearchNode] = []
+            for index, node in enumerate(pending):
+                if self.resource_limit_reached():
+                    waiting = checked + nodes.open_nodes()
+                    self.stop_with_unexplored(pending[index:] + [child for parent in waiting for child in parent.children or []])
+                    return
+                node.unpark()
+                if self.lazy_pruning and self.cannot_improve(node):
+                    self.search_counters["pruned by an inherited bound"] += 1
+                    self.explore(node.parameter_space)
+                    continue
+                self.verify_parameter_space(node)
+                self.update_optimum(node)
+                self.learn_split(node)
+                assert node.analysis_result is not None
+                if node.analysis_result.can_improve is False:
+                    self.explore(node.parameter_space)
+                    continue
+                node.children = self.split_undecided_space(node)
+                for child in node.children:
+                    child.park()
+                # the children's snapshot keeps the selected choices as their hint until the node leaves the dive (see BestFirst.push)
+                node.mdp = node.analysis_result = node.selected_choices = None
+                checked.append(node)
+            if checked:
+                # the most promising last, which the dive takes first
+                checked.sort(key=self.objective_promise)
+                nodes.push(checked)
+            if not nodes:
+                return
+            node = nodes.pop()
+            assert node.children is not None
+            if self.lazy_pruning and self.cannot_improve(node.children[0]):
+                # its own best case no longer beats the optimum
+                self.search_counters["pruned by an inherited bound"] += 1
+                self.explore(node.parameter_space)
+                pending = []
+            else:
+                pending, node.children = node.children, None
 
     def stop_with_unexplored(self, nodes: list[paynt.synthesizer.search_node.SearchNode]) -> None:
         """The search stops with the nodes left unexplored: record the best value of the objective their designs may have."""
@@ -495,4 +841,11 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
 
     def split_undecided_space(self, node: paynt.synthesizer.search_node.SearchNode) -> list[paynt.synthesizer.search_node.SearchNode]:
         """Overridable hook: the default just delegates to the shared split_parameter_space free function."""
-        return split_parameter_space(self.colored_mdp, self.task, node)
+        objective = self.task.specification.optimality is not None
+        score_factor = self.split_score_factor if self.learned_splitter and objective else None
+        children = split_parameter_space(
+            self.colored_mdp, self.task, node, self.order_children and not objective, self.binary_split and objective, score_factor
+        )
+        self.search_counters["splits"] += 1
+        self.search_counters["split children"] += len(children)
+        return children

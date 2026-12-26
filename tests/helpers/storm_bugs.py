@@ -14,10 +14,13 @@ CONDITIONAL_SCHEDULER = "Storm's scheduler does not attain the value, stormcheck
 # a minimizing until with a scheduler: a Debug Storm asserts that every state of probability 0 has an action that stays among them, which a state where
 # neither side holds may not have
 UNTIL_DEBUG_ABORT = "a Debug Storm aborts in computeSchedulerStayingInStates on a minimizing until"
+# with two or more observables written `observable "x" = expr;` (PAYNT writes the `observables ... endobservables` block of a family this way too)
+OBSERVATION_VALUATIONS = "Storm gives every observable the value of the first one and prints a true boolean as nothing, stormchecker/storm#1202"
 
 conditional_dtmc_crash = pytest.mark.xfail(run=False, reason=CONDITIONAL_DTMC_CRASH)
 conditional_scheduler = pytest.mark.xfail(strict=False, reason=CONDITIONAL_SCHEDULER)
 until_debug_abort = pytest.mark.xfail(DEBUG_STORM, run=False, reason=UNTIL_DEBUG_ABORT)
+observation_valuations = pytest.mark.xfail(strict=True, reason=OBSERVATION_VALUATIONS)
 
 
 def xfail_random_path(path):
