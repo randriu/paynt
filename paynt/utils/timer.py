@@ -84,6 +84,9 @@ class GlobalMemoryLimit:
 
     @classmethod
     def limit_reached(cls) -> bool:
+        # checked at every node: reading the memory of the process costs
+        if cls.memory_limit_mb is None:
+            return False
         process = psutil.Process(os.getpid())
         allocated_mb = process.memory_info().rss / (1024 * 1024)
         return cls.memory_limit_mb is not None and allocated_mb > cls.memory_limit_mb

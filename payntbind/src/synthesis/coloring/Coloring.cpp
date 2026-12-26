@@ -1,6 +1,7 @@
 #include "Coloring.h"
 
 #include <algorithm>
+#include <stdexcept>
 
 namespace synthesis {
 
@@ -89,6 +90,23 @@ std::vector<std::vector<uint64_t>> Coloring::collectHoleOptions(BitVector const&
         }
     }
     return hole_options;
+}
+
+std::vector<std::map<uint64_t,std::pair<double,uint64_t>>> Coloring::collectHoleOptionWeights(
+    std::vector<uint64_t> const& choices, std::vector<double> const& weights
+) const {
+    if(choices.size() != weights.size()) {
+        throw std::invalid_argument("expected one weight per choice");
+    }
+    std::vector<std::map<uint64_t,std::pair<double,uint64_t>>> hole_option_weights(family.numHoles());
+    for(uint64_t index = 0; index < choices.size(); ++index) {
+        for(auto const& [hole,option]: choice_to_assignment.at(choices[index])) {
+            auto& [weight,count] = hole_option_weights[hole][option];
+            weight += weights[index];
+            count += 1;
+        }
+    }
+    return hole_option_weights;
 }
 
 
