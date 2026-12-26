@@ -73,6 +73,17 @@ class PrismParser:
         return prism, underlying_mdp, specification, parameter_space, coloring, jani_unfolder, obs_evaluator
 
     @classmethod
+    def rewrite_observables_blocks(cls, text: str) -> str:
+        """Replace each PRISM block "observables x, y endobservables", in any layout, with the declarations observable "x" = x; observable "y" = y; the
+        observation evaluator of a family of POMDPs reads only the declarations."""
+
+        def declarations(block: re.Match[str]) -> str:
+            names = [name.strip() for name in re.sub(r"//[^\n]*", "", block.group(1)).split(",")]
+            return "".join(f'observable "{name}" = {name};\n' for name in names if name)
+
+        return re.sub(r"^[ \t]*observables\b(.*?)\bendobservables\b", declarations, text, flags=re.MULTILINE | re.DOTALL)
+
+    @classmethod
     def load_sketch_prism(cls, sketch_path: str) -> tuple[Any, list[tuple[str, str, str]]]:
         # read lines
         with open(sketch_path) as f:
@@ -83,27 +94,7 @@ class PrismParser:
         # hole_re_bracket = re.compile(r'^\s*hole\s+(.*?)\s+(.*?)\s+in\s+[(.*?)]\s+;')
         sketch_output = []
         parameter_definitions = []
-        observables_line = False
         for line in sketch_lines:
-            # Treat observation definition via "observables" keyword
-            if line.startswith("observables"):
-                observables_line = True
-                line = line.split("//")[0].strip()  # remove comments
-                if len(line) > len("observables"):
-                    line = line[len("observables") :].strip()
-                else:
-                    continue
-            if observables_line:
-                if line.startswith("endobservables"):
-                    observables_line = False
-                    continue
-                line = line.split("//")[0].strip()  # remove comments
-                observables = line.strip().split(",")
-                observables = [obs.strip() for obs in observables]
-                for obs in observables:
-                    sketch_output.append(f'observable "{obs}" = {obs};\n')
-                continue
-
             match = hole_re_brace.search(line)
             if match is None:
                 sketch_output.append(line)
@@ -115,11 +106,15 @@ class PrismParser:
             sketch_output.append(f"const {parameter_type} {parameter_name};\n")
             sketch_output.append(f"const {parameter_type} {parameter_name}_MIN;\n")
             sketch_output.append(f"const {parameter_type} {parameter_name}_MAX;\n")
+        sketch_text = "".join(sketch_output)
+        # Storm reads the observables blocks of a single POMDP itself, and gives right observation valuations only then (stormchecker/storm#1202)
+        if parameter_definitions:
+            sketch_text = cls.rewrite_observables_blocks(sketch_text)
 
         with tempfile.TemporaryDirectory() as directory:
             tmp_path = os.path.join(directory, os.path.basename(sketch_path))
             with open(tmp_path, "w") as f:
-                f.writelines(sketch_output)
+                f.write(sketch_text)
             try:
                 prism = stormpy.parse_prism_program(tmp_path, prism_compatibility=True)
             except Exception as e:

@@ -29,7 +29,8 @@ public:
      * @param num_actions total number of actions in the MDP
      * @param dont_care_action index of the don't-care action; if the MDP has no such action, a value equal to
      *  \p num_actions can be given
-     * @param state_valuations state valuation of the underlying MDP
+     * @param state_valuations for every state, the values of the variables in \p variable_name (in that order);
+     *  only those of the relevant states are read
      * @param variable_name list of variable names
      * @param variable_domain list of possible variable values
      * @param tree_list a decision tree template encoded via a list of (parent id, left child id, right child id) triples
@@ -40,7 +41,7 @@ public:
         std::vector<uint64_t> const& choice_to_action,
         uint64_t num_actions,
         uint64_t dont_care_action,
-        storm::storage::sparse::Valuations const& state_valuations,
+        std::vector<std::vector<int64_t>> const& state_valuations,
         BitVector const& state_is_relevant,
         std::vector<std::string> const& variable_name,
         std::vector<std::vector<int64_t>> const& variable_domain,

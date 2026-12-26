@@ -431,6 +431,43 @@ def require_supported_method(method: str, supported: Sequence[str], what: str) -
         raise InvalidInputError(f"{what} supports method {' or '.join(repr(name) for name in supported)}, got {method!r}")
 
 
+def require_mdp_for_dtnest(is_pomdp: bool) -> None:
+    """Raise UnsupportedError for dtnest on a POMDP: it takes the best scheduler of the MDP as the tree to approximate, which a tree over the observations need
+    not come close to."""
+    if is_pomdp:
+        raise UnsupportedError(
+            "dtnest does not support POMDPs: it accepts only trees close to the value of the best scheduler of the MDP, which a tree over the observations "
+            "need not reach; use decision-tree synthesis without --dtnest"
+        )
+
+
+def require_pomdp_for_fsc_with_trees(is_pomdp: bool, fsc_with_trees: bool) -> None:
+    """Raise UnsupportedError for --fsc-with-trees on an MDP, which has no FSCs."""
+    if fsc_with_trees and not is_pomdp:
+        raise UnsupportedError("--fsc-with-trees synthesizes an FSC of a POMDP: use --tree-depth alone for an MDP")
+
+
+def require_observation_valuations(pomdp: Any) -> None:
+    """Raise InvalidInputError for a tree over a POMDP without observation valuations (a DRN model has none): the tree has nothing to read."""
+    if not pomdp.has_observation_valuations():
+        raise InvalidInputError(
+            "decision-tree synthesis of a POMDP reads its observation valuations, which this POMDP does not have (a DRN model has none): "
+            "give it as a PRISM program, or drop --tree-depth to synthesize an FSC"
+        )
+
+
+def require_no_tree_depth(tree_depth_given: bool, what: str) -> None:
+    """Raise UnsupportedError for --tree-depth on a model that decision-tree synthesis does not support, which would otherwise ignore it."""
+    if tree_depth_given:
+        raise UnsupportedError(f"decision-tree synthesis does not support {what}: drop --tree-depth to synthesize an FSC")
+
+
+def require_scheduler_mapping_without_memory(memory_size: int, scheduler_path: str | None) -> None:
+    """Raise UnsupportedError for mapping a scheduler to a tree over a POMDP with memory: the scheduler has none."""
+    if memory_size > 1 and scheduler_path is not None:
+        raise UnsupportedError("--tree-map-scheduler maps a scheduler without memory: use it without --fsc-memory-size")
+
+
 def require_method_ar(method: str, what: str) -> None:
     """Raise ValueError unless method is "ar", for what (a noun phrase, e.g. "--dtnest") that always searches with AR over ColoringSmt."""
     if method != "ar":

@@ -227,12 +227,15 @@ class Sketch:
         else:
             # assert explicit_model.is_nondeterministic_model, "expected nondeterministic model"
             if decpomdp_manager is not None and decpomdp_manager.num_agents > 1:
+                paynt.utils.error_handling.require_no_tree_depth("tree_depth" in task_kwargs, "Dec-POMDPs")
                 build_task = paynt.pomdp.task.PomdpTask(**_dataclass_task_kwargs(paynt.pomdp.task.PomdpTask, task_kwargs))
                 colored_mdp_factory = paynt.pomdp.decpomdp.DecPomdpColoredMdpFactory(decpomdp_manager, build_task, use_exact=use_exact)
             elif payntbind.synthesis.Posmg.is_instantiation(explicit_model):
+                paynt.utils.error_handling.require_no_tree_depth("tree_depth" in task_kwargs, "POSMGs")
                 build_task = paynt.pomdp.posmg.task.PosmgTask(**_dataclass_task_kwargs(paynt.pomdp.posmg.task.PosmgTask, task_kwargs))
                 colored_mdp_factory = paynt.pomdp.posmg.PosmgColoredMdpFactory(explicit_model, build_task, specification, use_exact=use_exact)
-            elif not explicit_model.is_partially_observable:
+            elif not explicit_model.is_partially_observable or "tree_depth" in task_kwargs:
+                # a POMDP gets a tree over its observations instead of an FSC when a tree depth is given;
                 # always use the more capable DtNestTask (a strict superset of DtTask) since at
                 # this point we don't yet know whether the caller intends to run dtnest or plain AR on this
                 # sketch

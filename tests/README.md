@@ -18,7 +18,7 @@ Most folders mirror `paynt/`: `dt/`, `mdp_family/`, `model/`, `parameter_space/`
 
 Every model of `models/tests` that several tests share has a fixture in `conftest.py`, named after its folder (`smpmc_tiny`, `dt_orchard`, ...). The fixture is parsed once per test and has `.factory`, `.task` and `.colored_mdp`.
 
-Other models are loaded with `tests.helpers.models`: `load_sketch(project)` gives `(factory, task)`, `load_colored_mdp(project)` gives `(colored_mdp, task)`. A synthesizer changes its task, so a test that runs two synthesizers loads the model twice.
+Other models are loaded with `tests.helpers.models`: `load_sketch(project)` gives `(factory, task)`, `load_colored_mdp(project)` gives `(colored_mdp, task)`. `load_sketch` makes the FSC factory of a POMDP, or its decision-tree factory with `task_kwargs={"tree_depth": ...}`. A synthesizer changes its task, so a test that runs two synthesizers loads the model twice.
 
 ## Test models
 
@@ -47,6 +47,8 @@ The models in `models/tests`. "Designs" is the size of the parameter space.
 | `posmg-test-game` | POSMG | 8 / 14 | 3 / 8 | `Pmax` | memory unfolding |
 | `dt-maze` | MDP | 15 / 67 | 1 / 7 | `R{"steps"}min` | decision trees, choice formulas |
 | `dt-orchard` | MDP | 6869 / 19349 | 1 / 7 | `Pmax` | decision trees, dtnest |
+| `dt-pomdp` | POMDP | 37 / 49 | 1 / 5 (depth 0) | `Pmax` | decision trees over observation valuations; a single observable, see `storm_bugs.OBSERVATION_VALUATIONS` |
+| `dt-fsc` | POMDP | 9 / 11 | 1 / 11 (depth 0, memory 2) | `Pmax` | decision trees over observation valuations and memory (FSCs), a tree per memory node (`fsc_with_trees`) |
 
 Where the answers the tests expect come from:
 - by hand:
@@ -56,7 +58,7 @@ Where the answers the tests expect come from:
   - `smpmc-tiny`: `Pmax` 1.0, with x1=4
   - `time-energy`: the trips of 4 hours, (0,2), (1,1) and (2,0); `tree.props` needs a tree of depth 1; `optimality.props`: 4 units of energy
   - `jani-retransmission`: cost 8.8667 at MAX=2, CODE=true, worked out in its description
-  - `constraint-decided-by-one-design`, `edge-cases` and `conditional`: in the comments of the sketches
+  - `constraint-decided-by-one-design`, `edge-cases`, `conditional`, `dt-pomdp` and `dt-fsc`: in the comments of the sketches
 - all designs checked one by one: `tests/helpers/reference.py`, with Storm in exact arithmetic; `soundness/test_reference.py` checks it against the answers by hand
 - another engine: the decision-tree optima, where AR and SMPMC agree
 - solver output, so a regression check only:

@@ -60,6 +60,7 @@ class DtNest(DtSynthesizer):
             "it searches with AR, which needs Storm's best scheduler of an MDP, and " + paynt.utils.error_handling.NO_SCHEDULER_FOR_STEP_BOUNDS,
             "use decision-tree synthesis with --method smpmc instead",
         )
+        paynt.utils.error_handling.require_mdp_for_dtnest(colored_mdp_factory.is_pomdp)
         super().__init__(colored_mdp_factory, task, *args)
         self.best_tree: DecisionTree | None = None
         self.best_tree_value: Any = None
