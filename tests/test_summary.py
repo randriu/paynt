@@ -59,14 +59,12 @@ def test_the_memory_sizes(caplog, monkeypatch):
 
 def test_the_policy_tree(caplog):
     factory, task = load_sketch("tests/mdp-family-rocks-4-2")
-    _result, messages = run_and_read_the_log(caplog, paynt.api.get_synthesizer(factory, task))
+    _result, messages = run_and_read_the_log(caplog, paynt.api.get_synthesizer(factory, task, policy_tree=True))
     assert "satisfied 81/81 members (100%)\npolicy tree: " in messages[-1]
 
 
 def test_a_robust_assignment(caplog):
     factory, task = load_sketch("tests/mdp-family-rocks-4-2")
-    task.constraint_name = "exists_forall"
-    task.forall_pattern = None
     task.verify_robust = True
     _result, messages = run_and_read_the_log(caplog, paynt.api.get_synthesizer(factory, task, method="smpmc"))
     assert any(message.startswith("robust assignment, every member satisfies the specification: ") for message in messages)

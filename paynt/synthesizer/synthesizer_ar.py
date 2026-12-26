@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import collections
 from collections.abc import Callable
+import copy
 import math
 import time
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 import paynt.colored_mdp
 import paynt.task
 import paynt.parameter_space.parameter_space
+import paynt.synthesizer.forall
 import paynt.synthesizer.synthesizer
 import paynt.synthesizer.search_node
 import paynt.specification.property
@@ -123,16 +125,30 @@ def set_design_apart(
     """
     assert node.mdp is not None
     used = colored_mdp.scheduler_selection(node.mdp, result.primary.result.get_scheduler(), result.prop) if result is not None else []
-    splitters = [parameter for parameter, options in enumerate(used) if options and node.parameter_space.parameter_num_options(parameter) > 1]
+    forall = set(colored_mdp.forall_parameters)
+    splittable = [
+        parameter
+        for parameter in range(node.parameter_space.num_parameters)
+        if node.parameter_space.parameter_num_options(parameter) > 1 and parameter not in forall
+    ]
+    splitters = [parameter for parameter, options in enumerate(used) if options and parameter in splittable]
     if not splitters:
         # every design of the node agrees with it where it matters, though the model has not collapsed into one design yet
-        splitter = next(parameter for parameter in range(node.parameter_space.num_parameters) if node.parameter_space.parameter_num_options(parameter) > 1)
+        splitter = splittable[0]
         return splitter, node.parameter_space.suboptions_half(splitter)
     splitter = splitters[0]
     [option] = result.primary_selection[splitter]
     others = [other for other in node.parameter_space.parameter_options(splitter) if other != option]
     # DFS takes the last one first
     return splitter, [others, [option]]
+
+
+def _without_forall(colored_mdp: paynt.colored_mdp.ColoredMdp, result: Any) -> Any:
+    """A copy of the property result whose selection leaves out the universally quantified parameters."""
+    forall = set(colored_mdp.forall_parameters)
+    masked = copy.copy(result)
+    masked.primary_selection = [[] if parameter in forall else options for parameter, options in enumerate(result.primary_selection)]
+    return masked
 
 
 def order_by_weight(
@@ -194,6 +210,9 @@ def split_parameter_space(
     # a deterministic node is split only when the design tried is skipped: the designs of the node that are not skipped all behave like that model
     assert node.analysis_result is not None
     results = node.analysis_result.undecided_results()
+    if colored_mdp.forall_parameters:
+        # a design leaves the universally quantified parameters open, so they are never split
+        results = [_without_forall(colored_mdp, result) for result in results]
 
     # (i) L(h): disagreement among the undecided properties (the objective included) whose OWN scheduler is already fully consistent (a genuine candidate
     # delta_i) -- paper's stated priority
@@ -271,6 +290,16 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
     # with an objective, scale the score of each parameter by how much its splits lowered the best case so far, per unit of their score, against all splits
     # (see split_score_factor)
     learned_splitter = True
+    # the settings above that the search reads (see paynt.synthesizer._cli): one given that it does not is refused
+    search_settings: tuple[str, ...] = (
+        "search",
+        "binary_split",
+        "learned_splitter",
+        "harmonization",
+        "harmonization_backoff",
+        "order_children",
+        "lazy_pruning",
+    )
 
     def __init__(self, colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask):
         super().__init__(colored_mdp, task)
@@ -287,8 +316,9 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             task.specification,
             "AR (also inside hybrid)",
             "it splits the family by the choices of Storm's best scheduler of the family's MDP, and " + paynt.utils.error_handling.NO_SCHEDULER_FOR_STEP_BOUNDS,
-            "use --method onebyone or smpmc",
+            "use --engine onebyone or smpmc",
         )
+        paynt.utils.error_handling.require_no_custom_constraint(task.constraint_name, "AR (also inside hybrid)")
 
     @property
     def method_name(self) -> str:
@@ -316,7 +346,10 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             node.constraint_indices = list(spec.all_constraint_indices())
         # the best and the worst case over several designs bound each of them; a single design is checked like its own model, by the best case alone (see
         # Mdp.check_specification)
-        several_designs = node.parameter_space.size > 1
+        several_designs = self.num_designs(node.parameter_space) > 1
+        if self.forall is not None and not several_designs:
+            self.check_design_node(node)
+            return
         sound = paynt.specification.property.Property.sound
         if sound and not several_designs:
             # its own model is a Markov chain, which Storm solves exactly
@@ -341,11 +374,11 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
                 continue
 
             # a design the best case comes from may satisfy the whole specification, which says nothing about the other designs
-            result.primary_selection, consistent = self.colored_mdp.scheduler_is_consistent(mdp, node, result.primary.result, spec, constraint)
+            result.primary_selection, consistent = self.design_selection(node, result.primary.result, constraint)
             assignment = node.parameter_space.assume_options_copy(result.primary_selection) if consistent else None
-            design = self.build_design(assignment, node) if assignment is not None else None
+            design = self.check_design(assignment, node) if assignment is not None else None
             if design is not None:
-                accepting, value = design.check_specification(spec).accepting_dtmc(spec)
+                accepting, value = design.accepting_dtmc(spec)
                 better = admissible_assignment is None or (spec.optimality is not None and value is not None and spec.optimality.op(value, admissible_value))
                 if accepting and better:
                     admissible_assignment, admissible_value = assignment, value
@@ -354,8 +387,8 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
                 # the only constraint left, without an objective: the worst case could only show that every design satisfies it, while one design is all the
                 # search needs; it nearly never does, and a split finds such a design as soon (measured)
                 continue
-            # the worst case: if it satisfies the constraint, every design does
-            result.secondary = model.model_check_property(constraint, alt=True)
+            # the worst case: if it satisfies the constraint, every design does; over every choice, also those of a game's opponent
+            result.secondary = mdp.model_check_property(constraint, alt=True)
             if mdp.is_deterministic and result.primary.value != result.secondary.value:
                 logger.warning("WARNING: model is deterministic but min<max")
             if not constraint.best_case_is_unknown(result.primary.value):
@@ -376,9 +409,14 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             spec_result.optimality_result = self.check_objective(node, model, several_designs)
         elif spec_result.constraints_result.sat is True and admissible_assignment is None:
             # every design satisfies every constraint: any one that is not skipped will do
-            assignment = node.parameter_space.pick_any()
-            if not several_designs or self.build_design(assignment, node) is not None:
-                admissible_assignment = assignment
+            if self.forall is not None:
+                assignment = paynt.synthesizer.forall.pick_design(self.colored_mdp, node.parameter_space)
+                if self.check_design(assignment, node) is not None:
+                    admissible_assignment = assignment
+            else:
+                assignment = node.parameter_space.pick_any()
+                if not several_designs or self.build_design(assignment, node) is not None:
+                    admissible_assignment = assignment
 
         spec_result.evaluate(admissible_assignment, admissible_value)
         if sound and spec_result.can_improve and spec_result.constraints_result.sat is None and (not several_designs or mdp.is_deterministic):
@@ -399,6 +437,51 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         except paynt.utils.error_handling.DeadlockedDesigns:
             return None
 
+    def check_design(
+        self, assignment: paynt.parameter_space.parameter_space.ParameterSpace, node: paynt.synthesizer.search_node.SearchNode
+    ) -> paynt.specification.property_result.SpecificationResult | None:
+        """The result of a design of a node with several designs, or None if the design is skipped; with universally quantified parameters, in its worst case,
+        and None if it gets stuck for some of their values.
+
+        :param node: the node, whose selected choices hold those of the design
+        """
+        if self.forall is not None:
+            return self.forall.check(assignment, stat=self.stat).result
+        design = self.build_design(assignment, node)
+        return None if design is None else design.check_specification(self.task.specification)
+
+    def design_selection(self, node: paynt.synthesizer.search_node.SearchNode, scheduler_result: Any, prop: Any) -> tuple[list[list[int]], bool]:
+        """The options of each parameter that the scheduler takes, and whether they are those of a single design, see ColoredMdp.scheduler_is_consistent.
+
+        With universally quantified parameters, they keep their options in the selection, and their choices do not count.
+        """
+        assert node.mdp is not None
+        selection, consistent = self.colored_mdp.scheduler_is_consistent(node.mdp, node, scheduler_result, self.task.specification, prop)
+        if self.forall is None:
+            return selection, consistent
+        for parameter in self.colored_mdp.forall_parameters:
+            selection[parameter] = node.parameter_space.parameter_options(parameter)
+        existential = paynt.synthesizer.forall.existential_parameters(self.colored_mdp)
+        return selection, all(len(selection[parameter]) <= 1 for parameter in existential)
+
+    def check_design_node(self, node: paynt.synthesizer.search_node.SearchNode) -> None:
+        """check_specification of a node of one design with universally quantified parameters: it is decided by its worst case."""
+        assert self.forall is not None
+        design_result = self.forall.check(node.parameter_space, node.constraint_indices, stat=self.stat)
+        accepting, value = design_result.accepting(self.task.specification)
+        spec_result = paynt.specification.property_result.MdpSpecificationResult()
+        spec_result.can_improve = False
+        if accepting:
+            spec_result.improving_assignment = node.parameter_space
+            spec_result.improving_value = value
+        node.analysis_result = spec_result
+
+    @property
+    def best_case_is_attained(self) -> bool:
+        """Whether the design that the best case comes from attains it: with universally quantified parameters, the best case lets them cooperate, unless a
+        game's opponent plays against it."""
+        return self.forall is None or self.colored_mdp.feature_kind == "posmg"
+
     def check_objective(
         self, node: paynt.synthesizer.search_node.SearchNode, model: paynt.model.model.Mdp, several_designs: bool
     ) -> paynt.specification.property_result.MdpOptimalityResult:
@@ -415,7 +498,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         result.primary = model.model_check_property(opt)
         if several_designs and opt.best_case_is_unknown(result.primary.value):
             # some design may improve the optimum, unless the least reward is infinite too: then no design surely reaches the target
-            improves = model.model_check_property(opt, alt=True).value != math.inf
+            improves = mdp.model_check_property(opt, alt=True).value != math.inf
         else:
             improves = result.primary.sat
         if improves is False:
@@ -424,7 +507,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
 
         result.can_improve = True
         if several_designs:
-            result.primary_selection, consistent = self.colored_mdp.scheduler_is_consistent(mdp, node, result.primary.result, spec, opt)
+            result.primary_selection, consistent = self.design_selection(node, result.primary.result, opt)
             if not consistent:
                 found = self.harmonize(node, result) if self.harmonization else None
                 if found is not None:
@@ -436,11 +519,10 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         else:
             assignment = node.parameter_space
         # the design the best case comes from, the best design of the node
-        design = self.build_design(assignment, node)
-        if design is None:
+        res = self.check_design(assignment, node)
+        if res is None:
             # it is skipped, the other designs may not be (the node of a single design that is skipped is never checked)
             return result
-        res = design.check_specification(spec)
         assert res.constraints_result is not None
         value = res.optimality_result.value
         # in sound mode, each verdict is None if the bounds leave it open (see Property.sound)
@@ -455,7 +537,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             # it never surely reaches the target, the other designs may: the best case is infinite, or Storm's scheduler for a finite one is not the best (for
             # a minimized reward it can pick a choice that leaves the target unreachable)
             pass
-        elif res.optimality_result.sat is False:
+        elif res.optimality_result.sat is False and self.best_case_is_attained:
             # it does not beat the threshold, so no design does
             result.can_improve = False
         elif not several_designs or mdp.is_deterministic:
@@ -481,11 +563,14 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
         assert node.mdp is not None
         start = time.perf_counter()
         selection = round_scheduler(self.colored_mdp, self.task, node.mdp, result)
+        for parameter in self.colored_mdp.forall_parameters:
+            # a design leaves them open (see design_selection)
+            selection[parameter] = node.parameter_space.parameter_options(parameter)
         assignment = node.parameter_space.assume_options_copy(selection)
         self.search_counters["rounded designs"] += 1
-        design = self.build_design(assignment, node)
+        res = self.check_design(assignment, node)
         spec = self.task.specification
-        accepting, value = design.check_specification(spec).accepting_dtmc(spec) if design is not None else (False, None)
+        accepting, value = res.accepting_dtmc(spec) if res is not None else (False, None)
         self.search_counters["harmonization ms"] += round(1000 * (time.perf_counter() - start))
         if self.harmonization_backoff > 0:
             self.harmonization_interval = 1 if accepting else min(2 * self.harmonization_interval, self.harmonization_backoff)
@@ -592,6 +677,7 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
 
     def apply_search_settings(self, settings: dict[str, Any]) -> None:
         """Set the search heuristics given on the command line for this synthesizer (see paynt.synthesizer._cli)."""
+        paynt.utils.error_handling.require_search_settings_read(settings, self.search_settings, self.method_name)
         for name, value in settings.items():
             setattr(self, name, value)
 

@@ -105,9 +105,9 @@ class DtSynthesizer:
         if method == "ar":
             paynt.utils.error_handling.require_no_step_bounds(
                 task.specification,
-                "decision-tree synthesis with --method ar",
+                "decision-tree synthesis with --engine ar",
                 "AR needs Storm's best scheduler of an MDP, and " + paynt.utils.error_handling.NO_SCHEDULER_FOR_STEP_BOUNDS,
-                "use --method smpmc",
+                "use --engine smpmc",
             )
         self.colored_mdp_factory = colored_mdp_factory
         self.task = task
@@ -119,7 +119,9 @@ class DtSynthesizer:
         assert colored_mdp_factory.build_task is not None
         self.build_task: paynt.dt.task.DtTask = colored_mdp_factory.build_task
         if self.build_task.scheduler_path is not None or self.build_task.has_scheduler_to_map:
-            paynt.utils.error_handling.require_method_ar(method, "mapping a scheduler to a tree")
+            paynt.utils.error_handling.require_method_ar(
+                method, "mapping a scheduler to a tree", "it is one query of AR's coloring whether some tree makes the scheduler's choices, not a search"
+            )
 
         self.colored_mdp = colored_mdp_factory.reset_tree(initial_depth if initial_depth is not None else self.build_task.tree_depth, general=(method != "ar"))
         self.best_tree: paynt.dt.decision_tree.DecisionTree | None = None
@@ -289,6 +291,7 @@ class DtSynthesizer:
 
             parameter_space = self.colored_mdp.parameter_space
             node = synthesizer.search_node_type(parameter_space)
+            node.constraint_indices = list(range(len(self.task.specification.constraints)))
             synthesizer.explored = 0
             synthesizer.stat = paynt.synthesizer.statistic.Statistic(synthesizer)
             synthesizer.stat.start(parameter_space)
@@ -302,6 +305,8 @@ class DtSynthesizer:
                 hint_space = parameter_space.copy()
                 info.decision_tree.root.apply_hint(hint_space, self.best_tree.root)
                 nodes = [synthesizer.search_node_type(space) for space in paynt.dt._utils.hint_first(parameter_space, hint_space, info)]
+                for hinted in nodes:
+                    hinted.constraint_indices = list(node.constraint_indices)
 
             for n in nodes:
                 synthesizer.synthesize_one(n)

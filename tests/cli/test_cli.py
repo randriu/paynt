@@ -45,7 +45,7 @@ def run_paynt(monkeypatch, tmp_path):
 def test_a_run_logs_the_optimum_and_a_design_that_attains_it(run_paynt, caplog):
     """At most 4 hours, the least energy: 4 units, with the trips of 4 hours."""
     caplog.set_level("INFO")
-    run_paynt("tests/time-energy", "--props", "optimality.props", "--method", "cegis")
+    run_paynt("tests/time-energy", "--props", "optimality.props", "--engine", "cegis")
     assert "optimum: 4.0\nbounds: [4.0, 4.0]" in caplog.text
     assert any(f"FIRST={first}, SECOND={second}" in caplog.messages for first, second in [(0, 2), (1, 1), (2, 0)])
 
@@ -178,7 +178,7 @@ def test_version_needs_no_project():
 
 
 def test_profiling_prints_the_share_of_the_most_expensive_calls(run_paynt):
-    _folder, output = run_paynt("tests/smpmc-tiny", "--method", "onebyone", "--profiling")
+    _folder, output = run_paynt("tests/smpmc-tiny", "--engine", "onebyone", "--profiling")
     lines = [line for line in output.splitlines() if re.match(r"\d+\.\d\s* %  \S", line)]
     shares = [float(line.split("%")[0]) for line in lines]
     assert 0 < len(shares) <= 10
@@ -204,7 +204,7 @@ def test_a_run_reports_the_checks_stopped_by_the_iteration_cap(run_paynt, caplog
     cap = paynt.specification.property.Property.max_minmax_iterations
     paynt.specification.property.Property.max_minmax_iterations = 1
     try:
-        run_paynt("tests/time-energy", "--props", "optimality.props", "--method", "ar")
+        run_paynt("tests/time-energy", "--props", "optimality.props", "--engine", "ar")
     finally:
         paynt.specification.property.Property.max_minmax_iterations = cap
         paynt.specification.property.Property.initialize()
@@ -256,7 +256,7 @@ class TestAnErrorInTheInput:
         return result.exception.message
 
     def test_an_unsupported_option(self, monkeypatch):
-        message = self.error(monkeypatch, os.path.join(paynt_models_dir, "tests/time-energy"), "--method", "cegis", "--exact")
+        message = self.error(monkeypatch, os.path.join(paynt_models_dir, "tests/time-energy"), "--engine", "cegis", "--exact")
         assert "CEGIS (also inside hybrid) does not support exact synthesis" in message
 
     def test_a_sketch_that_does_not_parse_says_where(self, monkeypatch, tmp_path):
@@ -264,6 +264,67 @@ class TestAnErrorInTheInput:
         (tmp_path / "sketch.props").write_text("P=? [F s=1]\n")
         assert "Parsing error at 4:11" in self.error(monkeypatch, tmp_path)
 
-    def test_dtnest_has_no_smpmc_engine(self, monkeypatch):
-        message = self.error(monkeypatch, os.path.join(paynt_models_dir, "tests/dt-orchard"), "--method", "smpmc", "--dtnest")
-        assert message.startswith("--dtnest does not support method 'smpmc'")
+    def test_dtnest_has_no_hybrid_engine(self, monkeypatch):
+        message = self.error(monkeypatch, os.path.join(paynt_models_dir, "tests/dt-orchard"), "--engine", "hybrid", "--dtnest")
+        assert message == "--dtnest supports engine 'onebyone', 'ar', 'cegis' or 'smpmc', got 'hybrid'"
+
+    @pytest.mark.parametrize(
+        ("project", "args", "expected"),
+        [
+            ("tests/smpmc-tiny", ["--fsc-synthesis"], "--fsc-synthesis does not apply to a Markov chain sketch, only to a POMDP, a Dec-POMDP or a POSMG"),
+            ("tests/smpmc-tiny", ["--dtnest"], "--dtnest does not apply to a Markov chain sketch, only to an MDP without holes (decision-tree synthesis)"),
+            (
+                "tests/smpmc-tiny",
+                ["--tree-depth", "1"],
+                "--tree-depth does not apply to a Markov chain sketch, "
+                "only to an MDP without holes (decision-tree synthesis) or a POMDP given --tree-depth (decision-tree synthesis)",
+            ),
+            (
+                "tests/dt-orchard",
+                ["--fsc-memory-size", "2"],
+                "--fsc-memory-size does not apply to an MDP without holes (decision-tree synthesis), "
+                "only to a POMDP, a Dec-POMDP, a POSMG or a POMDP given --tree-depth (decision-tree synthesis)",
+            ),
+            (
+                "tests/dt-pomdp",
+                ["--tree-depth", "1", "--posterior-aware"],
+                "--posterior-aware does not apply to a POMDP given --tree-depth (decision-tree synthesis), only to a POMDP",
+            ),
+            (
+                "tests/dt-pomdp",
+                ["--tree-depth", "1", "--fsc-synthesis"],
+                "--fsc-synthesis does not apply to a POMDP given --tree-depth (decision-tree synthesis), only to a POMDP, a Dec-POMDP or a POSMG",
+            ),
+            ("tests/pomdp-maze", ["--forall", "A"], "--forall does not apply to a POMDP, only to a Markov chain sketch or an MDP sketch (a family of MDPs)"),
+            ("tests/smpmc-tiny", ["--policy-tree"], "--policy-tree does not apply to a Markov chain sketch, only to an MDP sketch (a family of MDPs)"),
+            ("tests/pomdp-maze", ["--storm-pomdp"], "--storm-pomdp runs SAYNT, which synthesizes FSCs: it needs --fsc-synthesis"),
+            ("tests/pomdp-maze", ["--storm-options", "cutoff"], "--storm-options applies only together with --storm-pomdp"),
+            ("tests/smpmc-tiny", ["--costs-threshold", "3"], "--costs-threshold applies only together with --constraint costs"),
+            ("tests/mdp-family-rocks-4-2", ["--mdp-discard-unreachable-choices"], "--mdp-discard-unreachable-choices applies only together with --policy-tree"),
+        ],
+    )
+    def test_an_option_that_does_not_apply(self, monkeypatch, project, args, expected):
+        assert self.error(monkeypatch, os.path.join(paynt_models_dir, project), *args) == expected
+
+    @pytest.mark.parametrize(
+        ("project", "args", "expected"),
+        [
+            ("tests/pomdp-maze", ["--fsc-synthesis", "--storm-pomdp", "--engine", "smpmc"], "SAYNT (--storm-pomdp) does not support engine 'smpmc'"),
+            ("tests/mdp-family-rocks-4-2", ["--policy-tree", "--engine", "smpmc"], "the policy tree (--policy-tree) does not support engine 'smpmc'"),
+            (
+                "tests/smpmc-tiny",
+                ["--constraint", "costs", "--costs-threshold", "3", "--engine", "ar"],
+                "AR (also inside hybrid) does not support --constraint",
+            ),
+            ("tests/smpmc-tiny", ["--engine", "ar", "--smpmc-verify-robust"], "--smpmc-verify-robust verifies a robust result of SMPMC"),
+            # --method is the old name of --engine
+            ("tests/dt-orchard", ["--method", "hybrid", "--dtnest"], "--dtnest supports engine"),
+            ("tests/smpmc-tiny", ["--engine", "smpmc", "--ar-search", "dfs"], "--ar-search does not apply to engine 'smpmc', whose search does not read it"),
+            ("tests/smpmc-tiny", ["--engine", "hybrid", "--ar-search", "dfs"], "--ar-search does not apply to hybrid"),
+            ("tests/mdp-family-rocks-4-2", ["--no-ar-binary-split"], "--ar-binary-split does not apply to AR (robust)"),
+            ("tests/mdp-family-rocks-4-2", ["--policy-tree", "--ar-search", "dfs"], "--ar-search does not apply to the policy tree (--policy-tree)"),
+            ("tests/dt-orchard", ["--no-ar-harmonization"], "--ar-harmonization does not apply to AR (decision tree)"),
+        ],
+    )
+    def test_an_engine_that_cannot_run_it(self, monkeypatch, project, args, expected):
+        assert self.error(monkeypatch, os.path.join(paynt_models_dir, project), *args).startswith(expected)

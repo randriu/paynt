@@ -1,5 +1,8 @@
-"""Turn a family ColoredMdp (feature_kind "family": the sketch's parameters pick the environment, the agent's policy stays nondeterministic) into a generic one
-where the policy is explicit parameters too -- so robust synthesis can quantify existentially over the policy and universally over the environment."""
+"""Robust synthesis over a family of MDPs: one policy that works in every environment.
+
+A family ColoredMdp (feature_kind "family": the sketch's parameters pick the environment, the agent's policy stays nondeterministic) becomes a generic one where
+the policy is explicit parameters too, and the environment's parameters are universally quantified (see paynt.synthesizer.forall).
+"""
 
 from __future__ import annotations
 
@@ -111,3 +114,10 @@ def add_policy_parameters(colored_mdp: paynt.colored_mdp.ColoredMdp) -> tuple[pa
     # "generic": with the policy fixed as well, a full assignment induces a DTMC
     augmented = paynt.colored_mdp.ColoredMdp(mdp, parameter_space, coloring, colored_mdp.use_exact, feature_kind="generic")
     return augmented, environment_parameters
+
+
+def robust_colored_mdp(colored_mdp: paynt.colored_mdp.ColoredMdp) -> paynt.colored_mdp.ColoredMdp:
+    """The family as a colored MDP of robust synthesis: the policy given by parameters, a design, for every value of the environment's parameters."""
+    augmented, environment_parameters = add_policy_parameters(colored_mdp)
+    augmented.forall_parameters = environment_parameters
+    return augmented

@@ -1,18 +1,18 @@
-"""Shared outer loop logic for FSC synthesis features that repeatedly re-unfold at increasing memory sizes and run an AR-family engine (AR or Hybrid) against
-each unfolding, keeping the best assignment found so far across memory sizes."""
+"""Shared outer loop logic for FSC synthesis features that repeatedly re-unfold at increasing memory sizes and run an engine against each unfolding, keeping the
+best assignment found so far across memory sizes."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
+import paynt.colored_mdp
 import paynt.task
 import paynt.parameter_space.parameter_space
-import paynt.synthesizer.synthesizer_ar
-import paynt.synthesizer.synthesizer_hybrid
+import paynt.synthesizer.synthesizer
 import paynt.synthesizer.statistic
 import paynt.utils.timer
 import paynt.result
-import paynt.utils.error_handling
 
 import logging
 
@@ -26,13 +26,12 @@ class IterativeMemorySynthesizer:
         self.current_memory_size: int = colored_mdp_factory.build_task.memory_size
         self.colored_mdp = colored_mdp_factory.build()
         self.task = task
-        # TODO add support for cegis/onebyone
-        if method == "ar":
-            self.synthesizer: type[paynt.synthesizer.synthesizer_ar.SynthesizerAR] = paynt.synthesizer.synthesizer_ar.SynthesizerAR
-        elif method == "hybrid":
-            self.synthesizer = paynt.synthesizer.synthesizer_hybrid.SynthesizerHybrid
-        else:
-            raise paynt.utils.error_handling.InvalidInputError(f"unsupported method for FSC synthesis: {method!r}")
+        # makes the engine that searches one unfolding
+        self.synthesizer: Callable[[paynt.colored_mdp.ColoredMdp, paynt.task.SynthesisTask], paynt.synthesizer.synthesizer.Synthesizer] = (
+            lambda colored_mdp, task: paynt.synthesizer.synthesizer.Synthesizer.for_method(colored_mdp, task, method)
+        )
+        # an engine that cannot search the unfoldings says so now, not after the first one
+        self.synthesizer(self.colored_mdp, self.task)
         # the statistic of the last search, counting in the earlier ones (see synthesize)
         self.stat: paynt.synthesizer.statistic.Statistic | None = None
         # best assignment/value found so far across memory-size iterations -- strategy_iterative constructs a
@@ -93,6 +92,9 @@ class IterativeMemorySynthesizer:
     def run(self, optimum_threshold: Any = None) -> paynt.result.Result:
         run_timer = paynt.utils.timer.Timer()
         run_timer.start()
+        if optimum_threshold is not None and self.task.specification.optimality is not None:
+            # kept across the memory sizes, like the optimum
+            self.task.specification.optimality.update_optimum(optimum_threshold)
         self.strategy_iterative()
         if self.task.export_synthesis_filename_base is not None:
             logger.info(f"--export-synthesis is not yet supported for {type(self).__name__} (only for SAYNT)")

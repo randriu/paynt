@@ -10,6 +10,7 @@ import paynt.result
 import paynt.parameter_space.parameter_space
 import paynt.specification.bounds
 import paynt.specification.property
+import paynt.synthesizer.forall
 import paynt.synthesizer.statistic
 import paynt.synthesizer.search_node
 import paynt.utils.error_handling
@@ -36,25 +37,39 @@ class Synthesizer:
     def for_method(colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask, method: str) -> Synthesizer:
         """Feature-agnostic dispatch: knows only the generic algorithms, never imports a specific feature package.
 
-        AR and Hybrid are rejected for a colored MDP with a general coloring (see ColoredMdp.has_general_coloring).
+        Every driver builds its engines here, so what an engine cannot do is refused in one place.
+
+        AR and Hybrid are rejected for a colored MDP with a general coloring (see ColoredMdp.has_general_coloring). The parameters that task.forall_pattern
+        matches become universally quantified (see paynt.synthesizer.forall).
         """
         # hiding imports here to avoid mutual top-level imports
         import paynt.synthesizer.synthesizer_onebyone
         import paynt.synthesizer.synthesizer_ar
+        import paynt.synthesizer.synthesizer_ar_robust
         import paynt.synthesizer.synthesizer_cegis
         import paynt.synthesizer.synthesizer_hybrid
         import paynt.synthesizer.smpmc
 
         if method in ("ar", "hybrid"):
-            paynt.utils.error_handling.require_pair_list_coloring(colored_mdp.coloring, f"method {method!r}", "use --method onebyone, cegis or smpmc")
+            paynt.utils.error_handling.require_pair_list_coloring(colored_mdp.coloring, f"engine {method!r}", "use --engine onebyone, cegis or smpmc")
         sound = paynt.specification.property.Property.sound
         if colored_mdp.feature_kind == "posmg":
             paynt.utils.error_handling.require_unsound_mode(sound, "stochastic games", "PAYNT's game model checker gives no bounds")
         paynt.utils.error_handling.require_sketch_kind_for_conditional(task.specification, colored_mdp.feature_kind)
+        if task.forall_pattern is not None:
+            paynt.synthesizer.forall.select_forall_parameters(colored_mdp, task.forall_pattern)
+        if colored_mdp.forall_parameters:
+            paynt.utils.error_handling.require_robust_search_options(task, method, sound)
+        paynt.utils.error_handling.require_robust_result_to_verify(task.verify_robust, method, bool(colored_mdp.forall_parameters))
+        if method not in ("ar", "hybrid"):
+            paynt.utils.error_handling.require_search_settings_read(task.ar_settings, (), f"engine {method!r}")
 
         if method == "onebyone":
             return paynt.synthesizer.synthesizer_onebyone.SynthesizerOneByOne(colored_mdp, task)
         if method == "ar":
+            if colored_mdp.forall_parameters and colored_mdp.feature_kind != "posmg":
+                # a game's opponent is bounded by the game instead, see SynthesizerAR.check_specification
+                return paynt.synthesizer.synthesizer_ar_robust.SynthesizerARRobust(colored_mdp, task)
             return paynt.synthesizer.synthesizer_ar.SynthesizerAR(colored_mdp, task)
         if method == "cegis":
             return paynt.synthesizer.synthesizer_cegis.SynthesizerCEGIS(colored_mdp, task)
@@ -62,13 +77,17 @@ class Synthesizer:
             return paynt.synthesizer.synthesizer_hybrid.SynthesizerHybrid(colored_mdp, task)
         if method == "smpmc":
             return paynt.synthesizer.smpmc.SynthesizerSMPMC(colored_mdp, task)
-        raise paynt.utils.error_handling.InvalidInputError(f"unknown method {method!r}")
+        raise paynt.utils.error_handling.InvalidInputError(f"unknown engine {method!r}")
 
     search_node_type = paynt.synthesizer.search_node.SearchNode
 
     def __init__(self, colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask):
         self.colored_mdp = colored_mdp
         self.task = task
+        # decides a design for every value of the universally quantified parameters, if there are any
+        self.forall: paynt.synthesizer.forall.ForallChecker | None = None
+        if colored_mdp is not None and colored_mdp.forall_parameters:
+            self.forall = self.make_forall_checker()
         self.stat: paynt.synthesizer.statistic.Statistic | None = None
         self.synthesis_timer: paynt.utils.timer.Timer | None = None
         self.explored: int | None = None
@@ -85,6 +104,16 @@ class Synthesizer:
     def method_name(self) -> str:
         """To be overridden."""
         raise NotImplementedError
+
+    def make_forall_checker(self) -> paynt.synthesizer.forall.ForallChecker | None:
+        """Overridable: SMPMC decides the universally quantified parameters itself."""
+        return paynt.synthesizer.forall.ForallChecker(self.colored_mdp, self.task)
+
+    def num_designs(self, parameter_space: paynt.parameter_space.parameter_space.ParameterSpace) -> int:
+        """The number of designs of parameter_space: of its full assignments, or with universally quantified parameters, of the values of the others."""
+        if not self.colored_mdp.forall_parameters:
+            return parameter_space.size
+        return paynt.synthesizer.forall.num_designs(self.colored_mdp, parameter_space)
 
     def stop_at_limit(self, limit: str) -> None:
         """Record that the search stops at the limit ("time" or "memory") before it finished."""
@@ -252,9 +281,16 @@ class Synthesizer:
         self.stat = paynt.synthesizer.statistic.Statistic(self)
         self.explored = 0
         self.stat.start(parameter_space)
-        self.synthesize_one(node)
-        if self.best_assignment is not None and self.best_assignment.size > 1 and not return_all:
-            self.best_assignment = self.best_assignment.pick_any()
+        try:
+            self.synthesize_one(node)
+        except paynt.synthesizer.forall.Stopped as stop:
+            # a design was being checked: it is left undecided
+            self.stopped_by = stop.stopped_by
+        if self.best_assignment is not None and self.num_designs(self.best_assignment) > 1 and not return_all:
+            if self.colored_mdp.forall_parameters:
+                self.best_assignment = paynt.synthesizer.forall.pick_design(self.colored_mdp, self.best_assignment)
+            else:
+                self.best_assignment = self.best_assignment.pick_any()
         self.stat.finished_synthesis()
         if self.best_assignment is not None:
             logger.info("printing synthesized assignment below:")
@@ -265,10 +301,14 @@ class Synthesizer:
                 "within model checking precision of the optimum, or no assignment reaches it at all"
             )
 
-        if self.best_assignment is not None and self.best_assignment.size == 1:
-            dtmc = self.colored_mdp.build_assignment(self.best_assignment)
-            result = dtmc.check_specification(self.task.specification)
-            logger.info(f"double-checking specification satisfiability: {result}")
+        if self.best_assignment is not None and self.num_designs(self.best_assignment) == 1:
+            if self.forall is not None and self.stopped_by is None:
+                result = self.forall.check(self.best_assignment).result
+                logger.info(f"double-checking specification satisfiability in the worst case: {result}")
+            elif not self.colored_mdp.forall_parameters:
+                dtmc = self.colored_mdp.build_assignment(self.best_assignment)
+                result = dtmc.check_specification(self.task.specification)
+                logger.info(f"double-checking specification satisfiability: {result}")
 
         if print_stats:
             self.stat.print()
@@ -284,7 +324,7 @@ class Synthesizer:
         assignment = self.synthesize(optimum_threshold=optimum_threshold, keep_optimum=True, print_stats=False)
         value = self.best_assignment_value
         selected_choices = None
-        if assignment is not None and assignment.size == 1:
+        if assignment is not None and self.num_designs(assignment) == 1:
             selected_choices = self.colored_mdp.selected_choices(assignment, self.task.specification)
         result = paynt.result.Result(
             success=assignment is not None,

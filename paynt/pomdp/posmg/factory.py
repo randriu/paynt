@@ -107,8 +107,11 @@ class PosmgColoredMdpFactory:
             return f"{category}(P{player},O{value},M{mem})"
         return f"{category}(P{player},S{value},M{mem})"
 
-    def create_coloring(self, underlying_mdp: Any) -> tuple[paynt.parameter_space.parameter_space.ParameterSpace, list[list[tuple[int, int]]]]:
-        """Version where each state of non-optimizing players has its own action parameter."""
+    def create_coloring(self, underlying_mdp: Any) -> tuple[paynt.parameter_space.parameter_space.ParameterSpace, list[list[tuple[int, int]]], list[int]]:
+        """Version where each state of non-optimizing players has its own action parameter.
+
+        :returns: (parameter space, the color of each choice, the parameters of the other players' choices, universally quantified)
+        """
         assert self.opt_player_observation_memory_size is not None
         parameter_space = paynt.parameter_space.parameter_space.ParameterSpace()
 
@@ -129,6 +132,7 @@ class PosmgColoredMdpFactory:
                     name = self.create_parameter_name(self.optimizing_player, opt_player_obs, mem, False)
                     parameter_space.add_parameter(name, option_labels)
 
+        opponent_parameters_start = parameter_space.num_parameters
         for state in range(underlying_mdp.nr_states):
             underlying_game_state_player_indication = self.posmg_manager.get_state_player_indications()
             if underlying_game_state_player_indication[state] != self.optimizing_player:
@@ -158,7 +162,7 @@ class PosmgColoredMdpFactory:
                 parameter_options.append((parameter, choice_memory_option[choice]))
             choice_to_parameter_options.append(parameter_options)
 
-        return parameter_space, choice_to_parameter_options
+        return parameter_space, choice_to_parameter_options, list(range(opponent_parameters_start, num_parameters))
 
     def _unfold_memory(self) -> paynt.colored_mdp.ColoredMdp:
         assert self.opt_player_observation_memory_size is not None
@@ -166,9 +170,11 @@ class PosmgColoredMdpFactory:
         underlying_mdp = self.posmg_manager.construct_mdp()
         logger.debug(f"constructed underlying MDP having {underlying_mdp.nr_states} states and {underlying_mdp.nr_choices} actions.")
 
-        parameter_space, choice_to_parameter_options = self.create_coloring(underlying_mdp)
+        parameter_space, choice_to_parameter_options, opponent_parameters = self.create_coloring(underlying_mdp)
         coloring = payntbind.synthesis.Coloring(parameter_space.native, underlying_mdp.nondeterministic_choice_indices, choice_to_parameter_options)
 
         colored_mdp = paynt.colored_mdp.ColoredMdp(underlying_mdp, parameter_space, coloring, self.use_exact, feature_kind="posmg")
+        # the optimizing player's FSC must work against every choice of the others
+        colored_mdp.forall_parameters = opponent_parameters
         colored_mdp.feature_info = PosmgInfo(posmg_manager=self.posmg_manager)
         return colored_mdp

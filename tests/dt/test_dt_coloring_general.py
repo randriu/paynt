@@ -261,7 +261,7 @@ class TestManyActions:
         assert [name for _node, name, _kind in parameter_info] == ["A_0"]
 
     def test_one_more_action_is_refused_with_a_clear_error(self):
-        with pytest.raises(ValueError, match=r"action 'a63' \(index 63 of 64\) is unavailable at some state: use --method ar"):
+        with pytest.raises(ValueError, match=r"action 'a63' \(index 63 of 64\) is unavailable at some state: use --engine ar"):
             paynt.dt.coloring_general.decision_tree_coloring(**tree_coloring_inputs(64))
 
     def test_the_dont_care_action_may_have_the_highest_index(self):

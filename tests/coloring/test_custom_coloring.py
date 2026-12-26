@@ -252,7 +252,7 @@ class TestGeneralColoringEngines:
 @pytest.mark.parametrize("method", ["ar", "hybrid"])
 def test_ar_and_hybrid_refuse_the_general_coloring_with_a_hint(tmp_path, method):
     colored_mdp, task, _coloring = threshold_colored_mdp(tmp_path)
-    with pytest.raises(NotImplementedError, match="general coloring for method .*use --method onebyone, cegis or smpmc"):
+    with pytest.raises(NotImplementedError, match="general coloring for engine .*use --engine onebyone, cegis or smpmc"):
         paynt.synthesizer.synthesizer.Synthesizer.for_method(colored_mdp, task, method)
 
 

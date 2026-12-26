@@ -6,12 +6,12 @@ from __future__ import annotations
 import pytest
 
 import paynt.parser.sketch
-import paynt.synthesizer.smpmc._augment
+import paynt.mdp_family.robust
 
 
 class TestAddPolicyParameters:
     def test_adds_one_policy_parameter_per_state_with_a_choice(self, mdp_family_rocks_4_2):
-        augmented, environment_parameters = paynt.synthesizer.smpmc._augment.add_policy_parameters(mdp_family_rocks_4_2.colored_mdp)
+        augmented, environment_parameters = paynt.mdp_family.robust.add_policy_parameters(mdp_family_rocks_4_2.colored_mdp)
         assert environment_parameters == [0, 1, 2, 3]
         assert augmented.parameter_space.num_parameters == 4 + 48
         names = [augmented.parameter_space.parameter_name(parameter) for parameter in range(augmented.parameter_space.num_parameters)]
@@ -20,7 +20,7 @@ class TestAddPolicyParameters:
         assert "A([clk=0&visit1=0&visit2=0&x=1&y=1])" in names
 
     def test_policy_options_are_the_state_actions(self, mdp_family_rocks_4_2):
-        augmented, _ = paynt.synthesizer.smpmc._augment.add_policy_parameters(mdp_family_rocks_4_2.colored_mdp)
+        augmented, _ = paynt.mdp_family.robust.add_policy_parameters(mdp_family_rocks_4_2.colored_mdp)
         info = mdp_family_rocks_4_2.colored_mdp.feature_info
         nci = mdp_family_rocks_4_2.colored_mdp.underlying_mdp.nondeterministic_choice_indices
         choice_to_assignment = augmented.coloring.getChoiceToAssignment()
@@ -35,12 +35,12 @@ class TestAddPolicyParameters:
             parameter += 1
 
     def test_a_full_assignment_induces_a_dtmc(self, mdp_family_rocks_4_2):
-        augmented, _ = paynt.synthesizer.smpmc._augment.add_policy_parameters(mdp_family_rocks_4_2.colored_mdp)
+        augmented, _ = paynt.mdp_family.robust.add_policy_parameters(mdp_family_rocks_4_2.colored_mdp)
         model = augmented.build_assignment(augmented.parameter_space.pick_any())
         assert model.model.nr_choices == model.model.nr_states
 
     def test_fixing_only_the_environment_leaves_the_policy_open(self, mdp_family_rocks_4_2):
-        augmented, environment_parameters = paynt.synthesizer.smpmc._augment.add_policy_parameters(mdp_family_rocks_4_2.colored_mdp)
+        augmented, environment_parameters = paynt.mdp_family.robust.add_policy_parameters(mdp_family_rocks_4_2.colored_mdp)
         environment = augmented.parameter_space.copy()
         for parameter in environment_parameters:
             environment.parameter_set_options(parameter, environment.parameter_options(parameter)[:1])
@@ -49,7 +49,7 @@ class TestAddPolicyParameters:
 
     def test_the_family_itself_is_left_untouched(self, mdp_family_rocks_4_2):
         """ParameterSpace.copy() shares its name/label lists, so a careless augmentation would grow the family's too."""
-        paynt.synthesizer.smpmc._augment.add_policy_parameters(mdp_family_rocks_4_2.colored_mdp)
+        paynt.mdp_family.robust.add_policy_parameters(mdp_family_rocks_4_2.colored_mdp)
         parameter_space = mdp_family_rocks_4_2.colored_mdp.parameter_space
         assert parameter_space.num_parameters == 4
         assert len(parameter_space.parameter_to_name) == 4
@@ -73,7 +73,7 @@ class TestAddPolicyParameters:
         (tmp_path / "sketch.props").write_text('P>=0.5 [F "goal"]\n')
         factory, _task = paynt.parser.sketch.Sketch.load_sketch(str(tmp_path / "sketch.templ"), str(tmp_path / "sketch.props"))
         with pytest.raises(ValueError, match="several choices of action 'go'"):
-            paynt.synthesizer.smpmc._augment.add_policy_parameters(factory.build())
+            paynt.mdp_family.robust.add_policy_parameters(factory.build())
 
     def test_rejects_an_environment_enabling_two_identically_colored_choices_of_one_action(self, tmp_path):
         """The same environment turns on both: neither the policy nor the environment would pick among them."""
@@ -92,7 +92,7 @@ class TestAddPolicyParameters:
         (tmp_path / "sketch.props").write_text('P>=0.5 [F "goal"]\n')
         factory, _task = paynt.parser.sketch.Sketch.load_sketch(str(tmp_path / "sketch.templ"), str(tmp_path / "sketch.props"))
         with pytest.raises(ValueError, match="several choices of action 'go'"):
-            paynt.synthesizer.smpmc._augment.add_policy_parameters(factory.build())
+            paynt.mdp_family.robust.add_policy_parameters(factory.build())
 
     def test_two_choices_of_one_action_for_different_values_of_one_parameter_are_fine(self, tmp_path):
         """What a family is for: the environment picks which choice the action stands for."""
@@ -110,7 +110,7 @@ class TestAddPolicyParameters:
         )
         (tmp_path / "sketch.props").write_text('P>=0.5 [F "goal"]\n')
         factory, _task = paynt.parser.sketch.Sketch.load_sketch(str(tmp_path / "sketch.templ"), str(tmp_path / "sketch.props"))
-        augmented, environment_parameters = paynt.synthesizer.smpmc._augment.add_policy_parameters(factory.build())
+        augmented, environment_parameters = paynt.mdp_family.robust.add_policy_parameters(factory.build())
         assert environment_parameters == [0]
         assert augmented.parameter_space.num_parameters == 2  # the policy of state 0, choosing between go and stay
 
@@ -130,11 +130,11 @@ class TestAddPolicyParameters:
         (tmp_path / "sketch.props").write_text('P>=0.5 [F "goal"]\n')
         factory, _task = paynt.parser.sketch.Sketch.load_sketch(str(tmp_path / "sketch.templ"), str(tmp_path / "sketch.props"))
         with pytest.raises(ValueError, match="action 'a' is enabled in some environments only"):
-            paynt.synthesizer.smpmc._augment.add_policy_parameters(factory.build())
+            paynt.mdp_family.robust.add_policy_parameters(factory.build())
 
     def test_only_a_family_can_be_augmented(self, smpmc_tiny):
         with pytest.raises(AssertionError):
-            paynt.synthesizer.smpmc._augment.add_policy_parameters(smpmc_tiny.colored_mdp)
+            paynt.mdp_family.robust.add_policy_parameters(smpmc_tiny.colored_mdp)
 
 
 class TestStateNames:
@@ -148,10 +148,10 @@ class TestStateNames:
             def has_state_valuations():
                 return False
 
-        assert paynt.synthesizer.smpmc._augment._state_names(WithoutValuations()) == ["s0", "s1", "s2"]
+        assert paynt.mdp_family.robust._state_names(WithoutValuations()) == ["s0", "s1", "s2"]
 
     def test_a_model_with_valuations_names_them_without_the_location_variables(self, mdp_family_rocks_4_2):
-        names = paynt.synthesizer.smpmc._augment._state_names(mdp_family_rocks_4_2.colored_mdp.underlying_mdp)
+        names = paynt.mdp_family.robust._state_names(mdp_family_rocks_4_2.colored_mdp.underlying_mdp)
         assert len(names) == mdp_family_rocks_4_2.colored_mdp.underlying_mdp.nr_states
         assert "clk=0&visit1=0&visit2=0&x=1&y=1" in names
         assert not any("_loc_prism2jani" in name for name in names)

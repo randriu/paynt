@@ -30,7 +30,8 @@ void bindings_posmg_vt(py::module &m) {
     m.def("posmg_from_smg", &synthesis::posmgFromSmg<ValueType>, py::arg("smg"), py::arg("observability_classes"));
 
     synthesis::bindTemplateClass<ValueType, synthesis::PosmgManager<ValueType>>(m, "PosmgManager", "")
-        .def(py::init<synthesis::Posmg<ValueType> const&, uint64_t>(), py::arg("posmg"), py::arg("optimizing_player"))
+        // the manager keeps a reference to the game: keep it alive as long as the manager
+        .def(py::init<synthesis::Posmg<ValueType> const&, uint64_t>(), py::arg("posmg"), py::arg("optimizing_player"), py::keep_alive<1, 2>())
         .def("construct_mdp", &synthesis::PosmgManager<ValueType>::constructMdp)
         .def("get_observation_mapping", &synthesis::PosmgManager<ValueType>::getObservationMapping)
         .def("set_observation_memory_size", &synthesis::PosmgManager<ValueType>::setObservationMemorySize,

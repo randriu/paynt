@@ -76,13 +76,14 @@ where ``PROJECT`` is the path to the benchmark folder and the most important opt
 - ``--sketch SKETCH``: the file in the ``PROJECT`` folder containing the template description or a POMDP program [default: ``sketch.templ``]
 - ``--props PROPS``: the file in the ``PROJECT`` folder containing synthesis specification [default: ``sketch.props``]
 - ``--prop PROP``: the specification itself instead of a file, several properties separated by ``;``, e.g. ``--prop 'P>=0.9 [F "goal"]; Rmin=? [F "goal"]'``
-- ``--method [ar|smpmc|cegis|hybrid]``: the synthesis method  [default: ``ar``]
+- ``--engine [onebyone|ar|cegis|hybrid|smpmc]``: the engine that searches the colored MDPs, also inside FSC, decision-tree and robust synthesis (``--method`` is its old name) [default: ``ar``]
 - ``--timeout INTEGER``: stops the synthesis after this many seconds
+- ``--forall REGEX``: the parameters whose names match are universally quantified: a design fixes the others and must satisfy the specification for every value of these, and its value is the worst over them (robust synthesis)
 
 Interrupting with SIGINT during the synthesis stops it as the time limit does: PAYNT reports the best design found so far (exit status 130).
 
-Options of the AR search (also the AR part of Hybrid; every switch is on by default and has a ``--no-...`` form):
-- ``--ar-search [best-first|dfs]``: with an objective, explore the open nodes by their best case or depth first (Hybrid is always depth first) [default: ``best-first``]
+Options of the AR search (also the AR part of Hybrid; every switch is on by default and has a ``--no-...`` form). A search that does not read an option given is refused: Hybrid reads all but ``--ar-search`` (it is always depth first), robust AR only ``--ar-search`` and ``--ar-lazy-pruning``, and decision-tree synthesis, the policy tree and the other engines none:
+- ``--ar-search [best-first|dfs]``: with an objective, explore the open nodes by their best case or depth first [default: ``best-first``]
 - ``--ar-binary-split``: with an objective, split a node into two children rather than one per option the scheduler uses
 - ``--ar-learned-splitter``: with an objective, prefer to split on the parameters whose splits lowered the best case most so far
 - ``--ar-harmonization``: round the inconsistent scheduler of an undecided node into a design and check it
@@ -95,7 +96,12 @@ Options associated with the synthesis of finite-state controllers (FSCs) for a P
 - ``--fsc-synthesis``: enables incremental synthesis of FSCs for a (Dec-)POMDP using iterative exploration of k-FSCs
 - ``--posterior-aware``: enables the synthesis of posterior aware FSCs
 
-SAYNT [6] and Storm associated options (pomdp-api branch of Storm and Stormpy are needed):
+For a POSMG, the parameters of the opponent's choices are universally quantified: the FSC must work against every strategy of the opponent.
+
+For an MDP sketch (a family of MDPs), PAYNT synthesizes one policy that works in every environment (robust synthesis): the policy's actions become parameters and the sketch's parameters are universally quantified. Options:
+- ``--policy-tree``: a policy for each environment instead, organized in a policy tree (engine ``ar`` only)
+
+SAYNT [6] and Storm associated options (pomdp-api branch of Storm and Stormpy are needed; engine ``ar`` only):
 - ``--storm-pomdp``: enables the use of Storm features, this flag is necessary for the other options in this section to work
 - ``--iterative-storm INTEGER INTEGER INTEGER``: runs the SAYNT algorithm, the parameters represent overall timeout, paynt timeout, storm timeout respectivelly. The recommended parameters for 15 minute runtime are 900 60 10
 - ``--get-storm-result INTEGER``: runs PAYNT for specified amount of seconds and then runs Storm using the computed FSC at cut-offs
@@ -112,7 +118,7 @@ Options for conditional reachability properties ``P [F target || F condition]`` 
 Options for model checking:
 - ``--precision FLOAT``: the precision of model checking MDPs (and conditional properties) [default: 1e-4]
 - ``--dtmc-precision FLOAT``: the precision of model checking Markov chains [default: 1e-6]
-- ``--sound``: decides only by verdicts that Storm's bounds on the model checking results certify, sound up to floating-point rounding: Markov chains are solved directly, a check that the iteration cap stops is refined instead of trusted, and designs that the bounds leave open are reported as undecided (without a design, the answer is then unknown). An optimum is certified within the precision. Supported by AR, CEGIS, hybrid, one-by-one, SMPMC, policy trees and decision trees; conditional properties are trusted to the precision, with a warning; not supported by ``--dtnest``, SAYNT, games and discounted rewards
+- ``--sound``: decides only by verdicts that Storm's bounds on the model checking results certify, sound up to floating-point rounding: Markov chains are solved directly, a check that the iteration cap stops is refined instead of trusted, and designs that the bounds leave open are reported as undecided (without a design, the answer is then unknown). An optimum is certified within the precision. Supported by AR, CEGIS, hybrid, one-by-one, SMPMC, policy trees and decision trees; conditional properties are trusted to the precision, with a warning; not supported by ``--dtnest``, SAYNT, games, discounted rewards and robust synthesis with engines other than SMPMC
 - ``--certify``: like ``--sound``, but the bounds of every check come from a Storm certificate (interval iteration with rounding in the sound direction) that Storm checks against the model; a verdict whose certificate is invalid stays open. Only for unbounded reachability probabilities and expected rewards until reaching a target, without negative rewards.
 
 Other options:
@@ -123,7 +129,7 @@ Other options:
 Here are various PAYNT calls:
 ```shell
 python3 -m paynt models/archive/cav21-paynt/maze --props hard.props
-python3 -m paynt models/archive/cav21-paynt/maze --props hard.props --method hybrid
+python3 -m paynt models/archive/cav21-paynt/maze --props hard.props --engine hybrid
 python3 -m paynt models/archive/uai22-pomdp/grid-avoid-4-0
 python3 -m paynt models/archive/uai22-pomdp/grid-avoid-4-0 --fsc-memory-size 2
 python3 -m paynt models/archive/uai22-pomdp/grid-avoid-4-0 --fsc-memory-size 5
@@ -166,7 +172,7 @@ Having the tool installed, you can quickly test it by navigating to the tool fol
 ```sh
 cd /home/cav21/paynt
 source env/bin/activate
-python3 -m paynt models/archive/cav21-paynt/dpm-demo --method hybrid
+python3 -m paynt models/archive/cav21-paynt/dpm-demo --engine hybrid
 ```
 
 The syntax of the command is described in more detail in the following chapters of this README.
@@ -205,7 +211,7 @@ Running PAYNT produces a sequence of log and a summary printed at the end of the
 For instance, if we run
 
 ```sh
-python3 -m paynt models/archive/cav21-paynt/dpm-demo --method hybrid
+python3 -m paynt models/archive/cav21-paynt/dpm-demo --engine hybrid
 ```
 we obtain the following summary:
 
@@ -359,7 +365,7 @@ from which we can see that PAYNT indeed proved non-existence of a better solutio
 We might further consider a more complex program sketch __Grid__ (discussed in [1]), where we synthesize controller for a robot in an unpredictable environment.
 
 ```shell
-python3 -m paynt models/archive/cav21-paynt/grid --props easy.props --method hybrid
+python3 -m paynt models/archive/cav21-paynt/grid --props easy.props --engine hybrid
 ```
 
 This sketch describes a family of 65K members, where each member has, on average 1225 states.
@@ -367,7 +373,7 @@ Even though this is a much larger family with much larger chains than in the ske
 Meanwhile, one-by-one enumeration
 
 ```shell
-python3 -m paynt models/archive/cav21-paynt/grid --props easy.props --method onebyone
+python3 -m paynt models/archive/cav21-paynt/grid --props easy.props --engine onebyone
 ```
 might take up to 20 minutes.
 

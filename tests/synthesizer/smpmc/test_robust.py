@@ -1,4 +1,4 @@
-"""Integration tests of robust synthesis (--constraint exists_forall).
+"""Integration tests of robust synthesis with SMPMC (universally quantified parameters, see paynt.synthesizer.forall).
 
 smpmc-tiny (see tests/parameter_space/constraints/test_costs.py) has exactly 3 satisfying assignments: (x1=1,x2=4), (x1=4,x2=3) and (x1=4,x2=4), with x1 in
 {1..4} and x2 in {3,4}. So "exists x1 forall x2" holds with x1=4, while "exists x2 forall x1" does not hold at all.
@@ -13,6 +13,8 @@ import gc
 import pytest
 import stormpy
 
+import paynt.mdp_family.robust
+import paynt.synthesizer.forall
 import paynt.synthesizer.smpmc
 import paynt.synthesizer.smpmc._utils
 import paynt.synthesizer.smpmc.checker
@@ -21,16 +23,23 @@ import paynt.synthesizer.smpmc.theory
 from tests.helpers.models import load_sketch
 
 
-def _robust(task, forall_pattern=None, verify_robust=False):
-    task.constraint_name = "exists_forall"
-    task.forall_pattern = forall_pattern
+def _robust(colored_mdp, forall_pattern=None):
+    """The colored MDP of robust synthesis: a family's environment, or the parameters that forall_pattern matches, universally quantified."""
+    if colored_mdp.feature_kind == "family":
+        colored_mdp = paynt.mdp_family.robust.robust_colored_mdp(colored_mdp)
+    if forall_pattern is not None:
+        paynt.synthesizer.forall.select_forall_parameters(colored_mdp, forall_pattern)
+    return colored_mdp
+
+
+def _smpmc(colored_mdp, task, forall_pattern=None, verify_robust=False):
     task.verify_robust = verify_robust
-    return task
+    return paynt.synthesizer.smpmc.SynthesizerSMPMC(_robust(colored_mdp, forall_pattern), task)
 
 
 def _run(project, props_name, **robust):
     factory, task = load_sketch(project, props_name=props_name)
-    synthesizer = paynt.synthesizer.smpmc.SynthesizerSMPMC(factory.build(), _robust(task, **robust))
+    synthesizer = _smpmc(factory.build(), task, **robust)
     return synthesizer, task, synthesizer.run()
 
 
@@ -46,48 +55,48 @@ class TestRobustSynthesisOnFamily:
     """The environment is the family's own parameters, the policy is synthesized."""
 
     def test_finds_a_policy_robust_against_every_environment(self, mdp_family_rocks_4_2):
-        result = paynt.synthesizer.smpmc.SynthesizerSMPMC(mdp_family_rocks_4_2.colored_mdp, _robust(mdp_family_rocks_4_2.task)).run()
+        result = _smpmc(mdp_family_rocks_4_2.colored_mdp, mdp_family_rocks_4_2.task).run()
         assert result.success
-        robust = result.robust_assignment
-        assert [robust.parameter_num_options(parameter) for parameter in range(4)] == [3, 3, 3, 3]
-        assert all(robust.parameter_num_options(parameter) == 1 for parameter in range(4, robust.num_parameters))
-        assert result.assignment.size == 1
+        for robust in (result.robust_assignment, result.assignment):
+            assert [robust.parameter_num_options(parameter) for parameter in range(4)] == [3, 3, 3, 3]
+            assert all(robust.parameter_num_options(parameter) == 1 for parameter in range(4, robust.num_parameters))
 
     def test_the_robust_policy_is_confirmed_by_ar(self, mdp_family_rocks_4_2):
-        synthesizer = paynt.synthesizer.smpmc.SynthesizerSMPMC(mdp_family_rocks_4_2.colored_mdp, _robust(mdp_family_rocks_4_2.task))
+        synthesizer = _smpmc(mdp_family_rocks_4_2.colored_mdp, mdp_family_rocks_4_2.task)
         result = synthesizer.run()
         assert paynt.synthesizer.smpmc._utils.verify_robust(synthesizer.colored_mdp, mdp_family_rocks_4_2.task, result.robust_assignment)
 
     def test_run_reports_the_verification_when_asked(self, mdp_family_rocks_4_2):
-        result = paynt.synthesizer.smpmc.SynthesizerSMPMC(mdp_family_rocks_4_2.colored_mdp, _robust(mdp_family_rocks_4_2.task, verify_robust=True)).run()
+        result = _smpmc(mdp_family_rocks_4_2.colored_mdp, mdp_family_rocks_4_2.task, verify_robust=True).run()
         assert result.robust_verified is True
 
     def test_a_forall_pattern_overrides_the_environment_default(self, mdp_family_rocks_4_2):
         # quantifying the policy universally too: not every policy visits both rocks
-        result = paynt.synthesizer.smpmc.SynthesizerSMPMC(mdp_family_rocks_4_2.colored_mdp, _robust(mdp_family_rocks_4_2.task, forall_pattern=".")).run()
+        result = _smpmc(mdp_family_rocks_4_2.colored_mdp, mdp_family_rocks_4_2.task, forall_pattern=".").run()
         assert not result.success
         assert result.robust_assignment is None
 
 
 class TestRobustSynthesisOnGenericSketch:
     def test_sat_when_one_option_works_for_every_environment(self, smpmc_tiny):
-        result = paynt.synthesizer.smpmc.SynthesizerSMPMC(smpmc_tiny.colored_mdp, _robust(smpmc_tiny.task, forall_pattern="^x2$", verify_robust=True)).run()
+        result = _smpmc(smpmc_tiny.colored_mdp, smpmc_tiny.task, forall_pattern="^x2$", verify_robust=True).run()
         assert result.success
         assert str(result.robust_assignment) == "x1=4, x2: {3,4}, x3=8"
         assert result.robust_verified is True
 
     def test_unsat_when_no_option_works_for_every_environment(self, smpmc_tiny):
-        result = paynt.synthesizer.smpmc.SynthesizerSMPMC(smpmc_tiny.colored_mdp, _robust(smpmc_tiny.task, forall_pattern="^x1$")).run()
+        result = _smpmc(smpmc_tiny.colored_mdp, smpmc_tiny.task, forall_pattern="^x1$").run()
         assert not result.success
         assert result.robust_assignment is None
 
-    def test_a_forall_pattern_is_required_outside_a_family(self, smpmc_tiny):
-        with pytest.raises(ValueError, match="--smpmc-forall"):
-            paynt.synthesizer.smpmc.SynthesizerSMPMC(smpmc_tiny.colored_mdp, _robust(smpmc_tiny.task))
+    def test_the_robust_constraint_needs_universally_quantified_parameters(self, smpmc_tiny):
+        smpmc_tiny.task.constraint_name = "exists_forall"
+        with pytest.raises(ValueError, match="--forall"):
+            paynt.synthesizer.smpmc.SynthesizerSMPMC(smpmc_tiny.colored_mdp, smpmc_tiny.task)
 
     def test_a_pattern_matching_no_parameter_is_an_error(self, smpmc_tiny):
         with pytest.raises(ValueError, match="matches no parameter"):
-            paynt.synthesizer.smpmc.SynthesizerSMPMC(smpmc_tiny.colored_mdp, _robust(smpmc_tiny.task, forall_pattern="no_such_hole"))
+            _smpmc(smpmc_tiny.colored_mdp, smpmc_tiny.task, forall_pattern="no_such_hole")
 
     def test_an_optimality_objective_optimizes_the_worst_case(self):
         _synthesizer, _task, result = _run("tests/smpmc-tiny", "optimality.props", forall_pattern="^x2$", verify_robust=True)
@@ -177,7 +186,7 @@ class TestFreshPropagators:
         """Z3 frees an MBQI sub-context once its round ends, while z3's Python API keeps every propagator alive until
         exit: a term held through the sub-context is then released through a dangling pointer. The resulting heap
         corruption only shows up at exit, and not reliably (see tests/cli/test_smpmc.py), so check the invariant."""
-        paynt.synthesizer.smpmc.SynthesizerSMPMC(smpmc_tiny.colored_mdp, _robust(smpmc_tiny.task, forall_pattern="^x2$")).run()
+        _smpmc(smpmc_tiny.colored_mdp, smpmc_tiny.task, forall_pattern="^x2$").run()
         propagators = [obj for obj in gc.get_objects() if isinstance(obj, paynt.synthesizer.smpmc.theory.SmpmcPropagator)]
         assert any(propagator.fresh_ctx is not None for propagator in propagators), "expected MBQI to create sub-context propagators"
         for propagator in propagators:

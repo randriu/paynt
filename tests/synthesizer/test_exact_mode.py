@@ -35,9 +35,15 @@ def test_a_pomdp():
 
 
 @pytest.mark.parametrize(
-    ("project", "method"), [("tests/time-energy", "cegis"), ("tests/time-energy", "hybrid"), ("tests/dt-maze", "ar"), ("tests/mdp-family-avoid-8-2-easy", "ar")]
+    ("project", "method", "policy_tree"),
+    [
+        ("tests/time-energy", "cegis", False),
+        ("tests/time-energy", "hybrid", False),
+        ("tests/dt-maze", "ar", False),
+        ("tests/mdp-family-avoid-8-2-easy", "ar", True),
+    ],
 )
-def test_an_engine_without_exact_arithmetic_says_so(project, method):
+def test_an_engine_without_exact_arithmetic_says_so(project, method, policy_tree):
     factory, task = load_sketch(project, use_exact=True)
     with pytest.raises(NotImplementedError, match="exact"):
-        paynt.api.get_synthesizer(factory, task, method).run()
+        paynt.api.get_synthesizer(factory, task, method, policy_tree=policy_tree).run()

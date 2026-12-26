@@ -26,8 +26,9 @@ logger = logging.getLogger(__name__)
 # label for action executing a random action selection
 DONT_CARE_ACTION_LABEL = "__random__"
 
-# inner search engines DtSynthesizer can run against each tree unfolding, see make_inner_synthesizer
-DT_INNER_METHODS = ("ar", "smpmc")
+# inner search engines DtSynthesizer can run against each tree unfolding, see make_inner_synthesizer; not Hybrid, which needs AR over the general coloring of
+# the other engines (ColoringGeneral), or CEGIS over AR's ColoringSmt, which has no counterexamples
+DT_INNER_METHODS = ("onebyone", "ar", "cegis", "smpmc")
 
 
 @dataclass(kw_only=True)
@@ -387,7 +388,8 @@ def get_random_choices(colored_mdp: paynt.colored_mdp.ColoredMdp) -> Any:
 def make_inner_synthesizer(method: str, colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask) -> Any:
     """Construct the inner search engine DtSynthesizer runs against one tree unfolding.
 
-    :param method: "ar" (SynthesizerARDt, over ColoringSmt) or "smpmc" (SynthesizerSMPMC, over the tree's ColoringGeneral, see paynt.dt.coloring_general)
+    :param method: "ar" (SynthesizerARDt, over ColoringSmt), or another engine of DT_INNER_METHODS, over the tree's ColoringGeneral (see
+        paynt.dt.coloring_general)
     """
     paynt.utils.error_handling.require_supported_method(method, DT_INNER_METHODS, "decision-tree synthesis")
     # imported here to avoid mutual top-level imports
@@ -395,8 +397,6 @@ def make_inner_synthesizer(method: str, colored_mdp: paynt.colored_mdp.ColoredMd
         from paynt.dt.synthesizer_ar_dt import SynthesizerARDt
 
         return SynthesizerARDt(colored_mdp, task)
-    if method == "smpmc":
-        from paynt.synthesizer.smpmc import SynthesizerSMPMC
+    from paynt.synthesizer.synthesizer import Synthesizer
 
-        return SynthesizerSMPMC(colored_mdp, task)
-    raise AssertionError(f"DT_INNER_METHODS has a method that make_inner_synthesizer does not build: {method!r}")
+    return Synthesizer.for_method(colored_mdp, task, method)

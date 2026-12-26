@@ -164,15 +164,13 @@ class TestSeveralPropertiesAreRefused:
         with pytest.raises(NotImplementedError, match="cannot check 2 properties on a model that still has nondeterminism"):
             paynt.synthesizer.synthesizer.Synthesizer.for_method(colored_mdp, task, method).run()
 
-    def test_an_mdp_family_is_refused_too(self):
-        """The same sketch, as the parser takes it: an MDP family, whose policy is the nondeterminism left by a full assignment.
-
-        The policy tree does not support several properties either (SynthesisTask.get_property), so a family never has more than one.
-        """
+    @pytest.mark.parametrize("method", ["onebyone", "ar", "hybrid", "cegis"])
+    def test_an_mdp_family_shares_its_policy(self, method):
+        """The same sketch, as the parser takes it: an MDP family, whose robust synthesis makes the policy parameters, so that both properties are checked with
+        the same one, which reaches only one target."""
         factory, task = load_sketch("tests/incomplete-two-targets")
         assert factory.feature_kind == "family"
-        with pytest.raises(NotImplementedError, match="cannot check 2 properties on a model that still has nondeterminism.*an MDP family"):
-            paynt.api.get_synthesizer(factory, task, "onebyone").run()
+        assert not paynt.api.get_synthesizer(factory, task, method).run().success
 
     @pytest.mark.parametrize("method", ["onebyone", "ar", "hybrid", "cegis", "smpmc"])
     def test_either_property_alone_is_satisfiable(self, method, tmp_path):
@@ -182,13 +180,12 @@ class TestSeveralPropertiesAreRefused:
 
 
 class TestRobustSynthesisIsRefused:
-    def test_an_incomplete_coloring(self):
+    @pytest.mark.parametrize("method", ["onebyone", "ar", "hybrid", "cegis", "smpmc"])
+    def test_an_incomplete_coloring(self, method):
         colored_mdp, task, _options = incomplete_maze((0, 1))
-        task.constraint_name = "exists_forall"
         task.forall_pattern = "A_x1"
-        task.verify_robust = False
-        with pytest.raises(NotImplementedError, match="robust synthesis does not support an incomplete coloring"):
-            paynt.synthesizer.smpmc.SynthesizerSMPMC(colored_mdp, task).run()
+        with pytest.raises(NotImplementedError, match="robust synthesis.* does not support an incomplete coloring"):
+            paynt.synthesizer.synthesizer.Synthesizer.for_method(colored_mdp, task, method).run()
 
 
 class TestAStateLeftWithoutAChoice:
