@@ -15,6 +15,7 @@ import paynt.parameter_space.parameter_space
 import paynt.specification.bounds
 import paynt.specification.property
 import paynt.specification.property_result
+import paynt.synthesizer.forall
 import paynt.synthesizer.smpmc.cache
 import paynt.synthesizer.statistic
 import paynt.utils.error_handling
@@ -78,6 +79,10 @@ class ColoredMdpTheory:
             forall = set(forall_parameters)
             self.policy_parameters = [parameter for parameter in range(colored_mdp.parameter_space.num_parameters) if parameter not in forall]
         self._worst_case: dict[tuple[int, ...], WorstCase] = {}
+        # a maximized reward of a robust search: every design must surely reach the target, which its least reward over a region does not show
+        self._reaching: paynt.specification.property.Property | None = None
+        if forall_parameters and prop.reward and prop.maximizing:
+            self._reaching = paynt.synthesizer.forall.reaching_property(prop)
         # policies with a refutation of unknown value: no bound
         self._worst_case_unknown: set[tuple[int, ...]] = set()
         self._worst_case_epoch = 0
@@ -156,6 +161,11 @@ class ColoredMdpTheory:
                 return None
             return TheoryResult(list(fixed), None)
         if not self._refutes(result, polarity, eta.size > 1):
+            self.cache.insert_inconclusive(fixed, polarity, self.epoch)
+            return None
+        if robust_query and eta.size > 1 and self._reaching is not None and sub_mdp.model_check_property(self._reaching, alt=True).sat is not True:
+            # the least reward satisfies the property, but a design that misses the target has an infinite reward, which is not a valid value (see
+            # Property.result_valid): the region may hold one
             self.cache.insert_inconclusive(fixed, polarity, self.epoch)
             return None
 

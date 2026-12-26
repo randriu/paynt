@@ -96,12 +96,23 @@ class SmtSolver:
 
         # custom constraint (e.g. --constraint costs/prob0/prob1), built once here rather than per node
         self.constraint_clauses: list[Any] = []
+        # whether the solver holds the constraint, see admits
+        self.admission_ready = False
         if constraint is not None:
             assert colored_mdp is not None and task is not None, "constraint requires colored_mdp and task"
             ctx = paynt.parameter_space.constraints.constraint.ConstraintContext(
                 colored_mdp=colored_mdp, parameter_space=parameter_space, task=task, variables=self.solver_vars, width=self.width, viable=None
             )
             self.constraint_clauses = constraint.build(ctx)
+
+    def admits(self, assignment: paynt.parameter_space.parameter_space.ParameterSpace) -> bool:
+        """Whether the full assignment satisfies the custom constraint; for an engine that picks its assignments itself (one-by-one), so the solver holds only
+        the constraint."""
+        if not self.admission_ready:
+            self.solver.add(*self.constraint_clauses)
+            self.admission_ready = True
+        values = [self.solver_clauses[parameter][assignment.parameter_options(parameter)[0]] for parameter in range(assignment.num_parameters)]
+        return self.solver.check(*values) == z3.sat
 
     def create_parameter_clause(self, parameter: int, option: int) -> Any:
         var = self.solver_vars[parameter]

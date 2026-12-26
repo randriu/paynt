@@ -30,14 +30,12 @@ class SynthesizerARDt(paynt.synthesizer.synthesizer_ar.SynthesizerAR):
     order_children = False
     lazy_pruning = False
     search = "dfs"
+    # DT keeps its own search (see the pins above)
+    search_settings = ()
 
     def __init__(self, colored_mdp, task):
         super().__init__(colored_mdp, task)
         self.counters_reset()
-
-    def apply_search_settings(self, settings):
-        # DT keeps its own search (see the pins above)
-        pass
 
     @property
     def method_name(self):

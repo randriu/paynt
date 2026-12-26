@@ -8,6 +8,7 @@ import time
 import pytest
 import z3
 
+import paynt.mdp_family.robust
 import paynt.synthesizer.smpmc
 import paynt.synthesizer.smpmc.checker
 import paynt.synthesizer.synthesizer
@@ -261,10 +262,8 @@ class TestSmpmcTimeLimit:
 
     def test_a_robust_search_is_stopped_by_the_limit_too(self, mdp_family_rocks_4_2):
         """There Z3 also runs the theory in quantifier-instantiation sub-contexts."""
-        mdp_family_rocks_4_2.task.constraint_name = "exists_forall"
-        mdp_family_rocks_4_2.task.forall_pattern = None
-        mdp_family_rocks_4_2.task.verify_robust = False
-        synthesizer = paynt.synthesizer.smpmc.SynthesizerSMPMC(mdp_family_rocks_4_2.colored_mdp, mdp_family_rocks_4_2.task)
+        colored_mdp = paynt.mdp_family.robust.robust_colored_mdp(mdp_family_rocks_4_2.colored_mdp)
+        synthesizer = paynt.synthesizer.smpmc.SynthesizerSMPMC(colored_mdp, mdp_family_rocks_4_2.task)
         started = time.perf_counter()
         synthesizer.synthesize(timeout=0.5)
         assert time.perf_counter() - started < 5

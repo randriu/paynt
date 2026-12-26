@@ -7,7 +7,7 @@ from ..decision_tree import DecisionTree, DecisionTreeNode
 from ..factory import DtColoredMdpFactory
 from ..synthesizer import DtSynthesizer
 from ..result import DtResult
-from .._utils import DtInfo, DONT_CARE_ACTION_LABEL
+from .._utils import DtInfo, DONT_CARE_ACTION_LABEL, DT_INNER_METHODS
 import paynt.task
 import paynt.utils.error_handling
 import paynt.utils.timer
@@ -53,15 +53,20 @@ def _run_dtnest(
 
 
 class DtNest(DtSynthesizer):
-    def __init__(self, colored_mdp_factory: Any, task: paynt.task.SynthesisTask, *args: Any):
+    """:param method: the engine of the searches for subtrees, see DtSynthesizer"""
+
+    def __init__(self, colored_mdp_factory: Any, task: paynt.task.SynthesisTask, method: str = "ar"):
         paynt.utils.error_handling.require_no_step_bounds(
             task.specification,
             "--dtnest",
-            "it searches with AR, which needs Storm's best scheduler of an MDP, and " + paynt.utils.error_handling.NO_SCHEDULER_FOR_STEP_BOUNDS,
-            "use decision-tree synthesis with --method smpmc instead",
+            "it starts from Storm's best scheduler of the MDP, and " + paynt.utils.error_handling.NO_SCHEDULER_FOR_STEP_BOUNDS,
+            "use decision-tree synthesis with --engine smpmc instead",
         )
         paynt.utils.error_handling.require_mdp_for_dtnest(colored_mdp_factory.is_pomdp)
-        super().__init__(colored_mdp_factory, task, *args)
+        paynt.utils.error_handling.require_supported_method(method, DT_INNER_METHODS, "--dtnest")
+        # its own tree stays over ColoringSmt, only the searches for subtrees use the engine
+        super().__init__(colored_mdp_factory, task)
+        self.subtree_method = method
         self.best_tree: DecisionTree | None = None
         self.best_tree_value: Any = None
 
@@ -286,7 +291,7 @@ class DtNest(DtSynthesizer):
                 # feature_info below (state_is_relevant_bv/action_labels, fixed once in the factory's own
                 # __init__) -- building at a larger depth here would be needlessly expensive and, in the
                 # synthesize_tree_sequence branch below, immediately discarded and rebuilt from depth 0 anyway
-                subtree_synthesizer = DtSynthesizer(subtree_colored_mdp_factory, subtree_task, initial_depth=0)
+                subtree_synthesizer = DtSynthesizer(subtree_colored_mdp_factory, subtree_task, initial_depth=0, method=self.subtree_method)
                 self.dtpaynt_calls += 1
 
                 subtree_info = cast(DtInfo, subtree_synthesizer.colored_mdp.feature_info)

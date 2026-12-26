@@ -274,7 +274,7 @@ class TestSchedulerSelection:
 class TestRefused:
     @pytest.mark.parametrize("method", ["cegis", "hybrid"])
     def test_by_counterexample_methods(self, method):
-        with pytest.raises(NotImplementedError, match="use --method ar, onebyone or smpmc"):
+        with pytest.raises(NotImplementedError, match="use --engine ar, onebyone or smpmc"):
             run(method)
 
     def test_by_robust_synthesis(self):

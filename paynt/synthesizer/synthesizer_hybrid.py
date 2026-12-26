@@ -88,6 +88,9 @@ class StageControl:
 
 
 class SynthesizerHybrid(paynt.synthesizer.synthesizer_ar.SynthesizerAR, paynt.synthesizer.synthesizer_cegis.SynthesizerCEGIS):
+    # always depth first (see synthesize_one)
+    search_settings = tuple(name for name in paynt.synthesizer.synthesizer_ar.SynthesizerAR.search_settings if name != "search")
+
     @property
     def method_name(self) -> str:
         return "hybrid"

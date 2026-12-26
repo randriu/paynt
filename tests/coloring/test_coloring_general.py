@@ -15,7 +15,7 @@ import paynt.mdp_family
 import paynt.mdp_family.pomdp._utils
 import paynt.mdp_family.task
 import paynt.synthesizer.smpmc
-import paynt.synthesizer.smpmc._augment
+import paynt.mdp_family.robust
 import paynt.synthesizer.synthesizer
 import paynt.synthesizer.synthesizer_ar
 import paynt.utils.scoring
@@ -114,7 +114,7 @@ class TestGenericEnginesRejectAGeneralColoring:
     @pytest.mark.parametrize("method", ["ar", "hybrid"])
     def test_for_method_rejects_ar_based_methods(self, method):
         colored_mdp, task = load_colored_mdp("tests/smpmc-tiny")
-        with pytest.raises(NotImplementedError, match=f"cannot use a general coloring for method '{method}'.*use --method onebyone, cegis or smpmc"):
+        with pytest.raises(NotImplementedError, match=f"cannot use a general coloring for engine '{method}'.*use --engine onebyone, cegis or smpmc"):
             paynt.synthesizer.synthesizer.Synthesizer.for_method(general_colored_mdp(colored_mdp), task, method)
 
     @pytest.mark.parametrize("method", ["onebyone", "cegis", "smpmc"])
@@ -131,7 +131,7 @@ class TestGenericEnginesRejectAGeneralColoring:
 
     def test_an_invalid_method_name_is_still_reported_as_such(self):
         colored_mdp, task = load_colored_mdp("tests/smpmc-tiny")
-        with pytest.raises(ValueError, match="unknown method .nonsense."):
+        with pytest.raises(ValueError, match="unknown engine .nonsense."):
             paynt.synthesizer.synthesizer.Synthesizer.for_method(general_colored_mdp(colored_mdp), task, "nonsense")
 
     def test_scheduler_selection_is_a_backstop(self):
@@ -165,13 +165,14 @@ class TestPairListConsumersRejectAGeneralColoring:
     def test_adding_policy_parameters_for_robust_synthesis(self):
         colored_mdp, _task = load_colored_mdp("tests/mdp-family-avoid-8-2-easy")
         with pytest.raises(NotImplementedError, match="robust synthesis"):
-            paynt.synthesizer.smpmc._augment.add_policy_parameters(general_colored_mdp(colored_mdp))
+            paynt.mdp_family.robust.add_policy_parameters(general_colored_mdp(colored_mdp))
 
-    def test_robust_smpmc_on_a_family(self):
-        colored_mdp, task = load_colored_mdp("tests/mdp-family-avoid-8-2-easy")
-        task.constraint_name = "exists_forall"
-        with pytest.raises(NotImplementedError, match="robust synthesis"):
-            paynt.synthesizer.smpmc.SynthesizerSMPMC(general_colored_mdp(colored_mdp), task)
+    @pytest.mark.parametrize("method", ["onebyone", "cegis"])
+    def test_universally_quantified_parameters_outside_smpmc(self, method):
+        colored_mdp, task = load_colored_mdp("tests/smpmc-tiny")
+        task.forall_pattern = "^x2$"
+        with pytest.raises(NotImplementedError, match="universally quantified parameters.*use --engine smpmc"):
+            paynt.synthesizer.synthesizer.Synthesizer.for_method(general_colored_mdp(colored_mdp), task, method)
 
     def test_policy_tree(self):
         colored_mdp, task = load_colored_mdp("tests/mdp-family-avoid-8-2-easy")
@@ -198,5 +199,5 @@ class TestPairListConsumersRejectAGeneralColoring:
 
     def test_the_error_says_what_to_do_instead_when_there_is_something(self):
         colored_mdp, _task = load_colored_mdp("tests/smpmc-tiny")
-        with pytest.raises(NotImplementedError, match="use --method onebyone, cegis or smpmc"):
+        with pytest.raises(NotImplementedError, match="use --engine onebyone, cegis or smpmc"):
             general_colored_mdp(colored_mdp).scheduler_selection(None, None)

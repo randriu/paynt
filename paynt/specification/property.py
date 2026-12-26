@@ -27,7 +27,6 @@ def construct_property(prop: Any, relative_error: float, use_exact: bool = False
             raise paynt.utils.error_handling.InvalidInputError("exact synthesis (--exact) is not supported for game properties")
 
         player_index = extract_player_index(rf)
-        game_rf = rf
         rf = rf.subformula
         prop = stormpy.logic.Property("", rf, set())
     paynt.utils.error_handling.require_constraint_or_objective(rf)
@@ -38,10 +37,9 @@ def construct_property(prop: Any, relative_error: float, use_exact: bool = False
 
     if player_index is not None:
         prop.game_optimizing_player = player_index
-        prop.game_formula = game_rf
-        alt_formula_str = f"<<{prop.game_optimizing_player}>> " + prop.formula_alt.__str__()
-        formulas = stormpy.parse_properties(alt_formula_str)
-        prop.game_formula_alt = formulas[0].get_raw_formula()
+        # without the bound of a constraint, whose value is compared to the threshold as on an MDP
+        prop.game_formula = stormpy.parse_properties(f"<<{player_index}>> {prop.formula}")[0].get_raw_formula()
+        prop.game_formula_alt = stormpy.parse_properties(f"<<{player_index}>> {prop.formula_alt}")[0].get_raw_formula()
 
     return prop
 

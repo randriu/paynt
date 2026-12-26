@@ -1,7 +1,7 @@
 """AR search CLI options (AR, and the AR part of Hybrid), composed into paynt.cli.paynt_run via add_options([...]).
 
-Only the options given on the command line reach the synthesizer (see SynthesisTask.ar_settings), the others keep the defaults of SynthesizerAR. Decision-tree
-synthesis keeps its own search.
+Only the options given on the command line reach the synthesizer (see SynthesisTask.ar_settings), the others keep the defaults of SynthesizerAR. A search that
+does not read one that was given refuses it (see SynthesizerAR.search_settings): decision-tree synthesis, which keeps its own search, refuses all of them.
 """
 
 import rich_click as click
@@ -19,7 +19,7 @@ options = [
         default=_AR.search,
         show_default=True,
         panel=_PANEL,
-        help="with an objective, explore the open nodes by their best case or depth first (AR only: Hybrid and a search without an objective are depth first)",
+        help="with an objective, explore the open nodes by their best case or depth first (AR only: a search without an objective is depth first)",
     ),
     click.option(
         "--ar-binary-split/--no-ar-binary-split",

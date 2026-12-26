@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import re
 from typing import Any
 
 import z3
@@ -16,7 +15,6 @@ import paynt.parameter_space.constraints
 import paynt.parameter_space.parameter_space
 import paynt.specification.property
 import paynt.synthesizer.search_node
-import paynt.synthesizer.smpmc._augment
 import paynt.synthesizer.smpmc._utils
 import paynt.synthesizer.smpmc.checker
 import paynt.synthesizer.smpmc.encoding
@@ -53,42 +51,30 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
                 + paynt.utils.error_handling.NO_SCHEDULER_FOR_STEP_BOUNDS,
                 "drop the option",
             )
-        # SMPMC always needs a constraint, as it supplies the viable(...) clause that the theory integration depends on, so it defaults to "exists"
-        self.constraint = paynt.parameter_space.constraints.build_constraint(task.constraint_name or "exists")
+        # SMPMC always needs a constraint, as it supplies the viable(...) clause that the theory integration depends on: "exists", or with universally
+        # quantified parameters "exists_forall"
+        constraint_name = task.constraint_name or "exists"
+        if colored_mdp.forall_parameters:
+            constraint_name = "exists_forall"
+        elif constraint_name == "exists_forall":
+            raise paynt.utils.error_handling.InvalidInputError("--constraint exists_forall needs universally quantified parameters, see --forall")
+        self.constraint = paynt.parameter_space.constraints.build_constraint(constraint_name)
 
         # robust synthesis: the universally quantified parameters, and the robust space found by the last run
-        self.forall_parameters: list[int] = []
+        self.forall_parameters: list[int] = list(colored_mdp.forall_parameters)
         self.robust_assignment: paynt.parameter_space.parameter_space.ParameterSpace | None = None
-        # --smpmc-verify-robust: whether AR confirmed the robust assignment of the last run, None if not checked
+        # --verify-robust: whether AR confirmed the robust assignment of the last run, None if not checked
         self.robust_verified: bool | None = None
-        if self.constraint.name == "exists_forall":
-            self._init_forall_parameters()
+
+    def make_forall_checker(self) -> None:
+        """SMPMC decides the universally quantified parameters itself, by a quantifier."""
+        return
 
     @property
     def prop(self) -> paynt.specification.property.Property:
         """The single property of the specification, read from the task: during a run, the task holds a copy (see SynthesisTask.specification_copy)."""
         spec = self.task.specification
         return spec.optimality if spec.optimality is not None else spec.constraints[0]
-
-    def _init_forall_parameters(self) -> None:
-        paynt.utils.error_handling.require_no_conditional(self.task.specification, "robust synthesis (--constraint exists_forall)")
-        if self.colored_mdp.feature_kind == "family":
-            self.colored_mdp, self.forall_parameters = paynt.synthesizer.smpmc._augment.add_policy_parameters(self.colored_mdp)
-        parameter_space = self.colored_mdp.parameter_space
-        if self.task.forall_pattern is not None:
-            pattern = re.compile(self.task.forall_pattern)
-            self.forall_parameters = [
-                parameter for parameter in range(parameter_space.num_parameters) if pattern.search(parameter_space.parameter_name(parameter))
-            ]
-            if not self.forall_parameters:
-                raise paynt.utils.error_handling.InvalidInputError(f"--smpmc-forall {self.task.forall_pattern!r} matches no parameter")
-        elif not self.forall_parameters:
-            raise paynt.utils.error_handling.InvalidInputError(
-                "--constraint exists_forall needs --smpmc-forall to select the universally quantified parameters"
-            )
-        forall_names = [parameter_space.parameter_name(parameter) for parameter in self.forall_parameters]
-        num_existential = parameter_space.num_parameters - len(self.forall_parameters)
-        logger.info(f"robust synthesis: {num_existential} existential parameters, universally quantified: {forall_names}")
 
     @property
     def method_name(self) -> str:

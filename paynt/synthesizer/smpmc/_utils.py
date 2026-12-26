@@ -7,6 +7,7 @@ import stormpy
 import paynt.colored_mdp
 import paynt.parameter_space.parameter_space
 import paynt.specification.property
+import paynt.synthesizer.forall
 import paynt.synthesizer.synthesizer_ar
 import paynt.task
 
@@ -26,6 +27,8 @@ def verify_robust(
 
     :param value: for an optimality objective, the claimed worst case over robust_assignment, checked as the threshold "at least as good as value"
     """
+    # a search for members that violate it, over every parameter
+    colored_mdp = paynt.synthesizer.forall.without_forall(colored_mdp)
     stuck = colored_mdp.find_deadlocked_design(robust_assignment)
     if stuck is not None:
         logger.error(f"robustness check failed, this member reaches a state without a choice: {stuck}")
@@ -70,6 +73,6 @@ def worst_case_by_ar(
     exact_opposite = paynt.specification.property.OptimalityProperty(opposite.property, 0, optimality.use_exact)
     exact_opposite.discount_factor_correction = opposite.discount_factor_correction
     task = paynt.task.SynthesisTask.from_specification(paynt.specification.property.Specification([exact_opposite]), use_exact=optimality.use_exact)
-    synthesizer = paynt.synthesizer.synthesizer_ar.SynthesizerAR(colored_mdp, task)
+    synthesizer = paynt.synthesizer.synthesizer_ar.SynthesizerAR(paynt.synthesizer.forall.without_forall(colored_mdp), task)
     synthesizer.synthesize(robust_assignment, keep_optimum=True, print_stats=False)
     return synthesizer.best_assignment_value

@@ -9,11 +9,14 @@ import paynt.parser.sketch
 import paynt.synthesizer.smpmc
 import paynt.synthesizer.smpmc._utils
 import paynt.synthesizer.smpmc.checker
+import paynt.synthesizer.synthesizer
 import paynt.synthesizer.synthesizer_cegis
 import paynt.utils.error_handling
 
 from tests.helpers.models import general_colored_mdp, get_sketch_paths
 from tests.soundness.test_random_sketches import random_sketch
+
+ENGINES = ["onebyone", "ar", "cegis", "hybrid", "smpmc"]
 
 
 @pytest.fixture
@@ -73,40 +76,46 @@ class TestARobustPolicyKeepsAChoiceInEveryEnvironment:
     """deadlock-environment.templ: the policy P=0 gets stuck in the environment E=1, P=1 reaches the goal with probability 1/2 in every environment."""
 
     @staticmethod
-    def load(tmp_path, prop, verify_robust=True):
+    def load(tmp_path, prop, verify_robust=False):
         props_path = tmp_path / "case.props"
         props_path.write_text(prop + "\n")
         factory, task = paynt.parser.sketch.Sketch.load_sketch(get_sketch_paths("tests/edge-cases", "deadlock-environment.templ")[0], str(props_path))
-        task.constraint_name = "exists_forall"
         task.forall_pattern = "^E$"
         task.verify_robust = verify_robust
         return factory.build(), task
 
-    def test_a_policy_stuck_in_one_environment_is_not_robust(self, tmp_path):
-        colored_mdp, task = self.load(tmp_path, 'P>=0.9 [F "goal"]')
-        assert not paynt.synthesizer.smpmc.SynthesizerSMPMC(colored_mdp, task).run().success
+    @staticmethod
+    def run(tmp_path, prop, engine):
+        colored_mdp, task = TestARobustPolicyKeepsAChoiceInEveryEnvironment.load(tmp_path, prop, verify_robust=engine == "smpmc")
+        result = paynt.synthesizer.synthesizer.Synthesizer.for_method(colored_mdp, task, engine).run()
+        if engine == "smpmc" and result.success:
+            assert result.robust_verified
+        return result
 
-    def test_the_policy_that_keeps_a_choice_is_robust(self, tmp_path):
-        colored_mdp, task = self.load(tmp_path, 'P>=0.4 [F "goal"]')
-        result = paynt.synthesizer.smpmc.SynthesizerSMPMC(colored_mdp, task).run()
-        assert str(result.robust_assignment) == "P=1, E: {0,1}"
-        assert result.robust_verified
+    @pytest.mark.parametrize("engine", ENGINES)
+    def test_a_policy_stuck_in_one_environment_is_not_robust(self, tmp_path, engine):
+        assert not self.run(tmp_path, 'P>=0.9 [F "goal"]', engine).success
 
-    def test_its_worst_case_is_the_robust_optimum(self, tmp_path):
-        colored_mdp, task = self.load(tmp_path, 'Pmax=? [F "goal"]')
-        result = paynt.synthesizer.smpmc.SynthesizerSMPMC(colored_mdp, task).run()
-        assert (str(result.robust_assignment), result.value) == ("P=1, E: {0,1}", pytest.approx(0.5))
-        assert result.robust_verified
+    @pytest.mark.parametrize("engine", ENGINES)
+    def test_the_policy_that_keeps_a_choice_is_robust(self, tmp_path, engine):
+        assert str(self.run(tmp_path, 'P>=0.4 [F "goal"]', engine).assignment) == "P=1, E: {0,1}"
+
+    @pytest.mark.parametrize("engine", ENGINES)
+    def test_its_worst_case_is_the_robust_optimum(self, tmp_path, engine):
+        result = self.run(tmp_path, 'Pmax=? [F "goal"]', engine)
+        assert (str(result.assignment), result.value) == ("P=1, E: {0,1}", pytest.approx(0.5))
 
     def test_the_worst_case_of_the_environments_of_a_policy_does_not_speak_for_one_that_gets_stuck(self, tmp_path):
         """With P=0 the sub-MDP holds E=0's command in state 1, so its worst case is 1."""
         colored_mdp, task = self.load(tmp_path, 'P>=0.9 [F "goal"]')
+        task.forall_pattern = None
         p, e = range(2)
         theory = paynt.synthesizer.smpmc.checker.ColoredMdpTheory(colored_mdp, task.get_property(), forall_parameters=[e])
         assert theory.check({p: 0}, False) is None
 
     def test_the_verification_finds_the_environment_where_a_policy_gets_stuck(self, tmp_path):
         colored_mdp, task = self.load(tmp_path, 'P>=0.4 [F "goal"]')
+        task.forall_pattern = None
         assert str(colored_mdp.find_deadlocked_design(space(colored_mdp, P=[0]))) == "P=0, E=1"
         assert colored_mdp.find_deadlocked_design(space(colored_mdp, P=[1])) is None
         assert not paynt.synthesizer.smpmc._utils.verify_robust(colored_mdp, task, space(colored_mdp, P=[0]))

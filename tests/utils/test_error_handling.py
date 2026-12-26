@@ -157,19 +157,19 @@ class TestRequireSupportedMethod:
     def test_names_what_was_asked_the_methods_it_runs_and_the_one_it_was_given(self):
         with pytest.raises(ValueError) as error:
             error_handling.require_supported_method("onebyone", ("ar", "smpmc"), "decision-tree synthesis")
-        assert str(error.value) == "decision-tree synthesis supports method 'ar' or 'smpmc', got 'onebyone'"
+        assert str(error.value) == "decision-tree synthesis supports engine 'ar' or 'smpmc', got 'onebyone'"
 
     def test_a_single_supported_method(self):
-        with pytest.raises(ValueError, match="supports method 'ar', got 'cegis'"):
+        with pytest.raises(ValueError, match="supports engine 'ar', got 'cegis'"):
             error_handling.require_supported_method("cegis", ["ar"], "something")
 
 
 class TestRequireMethodAr:
     def test_accepts_ar(self):
-        error_handling.require_method_ar("ar", "--dtnest")
+        error_handling.require_method_ar("ar", "SAYNT", "it is built on AR")
 
     @pytest.mark.parametrize("method", ["smpmc", "cegis", "hybrid", "onebyone"])
-    def test_rejects_any_other_method_naming_what_needs_ar(self, method):
+    def test_rejects_any_other_engine_naming_what_needs_ar_and_why(self, method):
         with pytest.raises(ValueError) as error:
-            error_handling.require_method_ar(method, "mapping a scheduler to a tree")
-        assert str(error.value) == f"mapping a scheduler to a tree does not support method '{method}': it always uses AR over ColoringSmt, use method 'ar'"
+            error_handling.require_method_ar(method, "SAYNT", "it is built on AR")
+        assert str(error.value) == f"SAYNT does not support engine '{method}': it is built on AR; use --engine ar"

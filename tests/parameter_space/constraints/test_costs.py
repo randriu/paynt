@@ -21,6 +21,8 @@ import z3
 import paynt.parameter_space.constraints
 import paynt.parameter_space.parameter_space
 import paynt.parameter_space.smt
+import pytest
+
 import paynt.synthesizer.smpmc
 import paynt.synthesizer.synthesizer
 
@@ -53,17 +55,18 @@ class TestCostsConstraintOnSmpmc:
         assert result.success
 
 
-class TestCostsConstraintOnCegis:
-    """The same constraint, threaded through the other consumer -- must agree with SMPMC exactly, since both are querying the same underlying combinatorics,
+@pytest.mark.parametrize("method", ["cegis", "onebyone"])
+class TestCostsConstraintOnOtherEngines:
+    """The same constraint, threaded through the other consumers -- must agree with SMPMC exactly, since all of them query the same underlying combinatorics,
     just via different search strategies."""
 
-    def test_agrees_with_smpmc_at_the_exact_boundary(self, smpmc_tiny):
-        result = _run(smpmc_tiny.factory.build(), smpmc_tiny.task, threshold=25, method="cegis")
+    def test_agrees_with_smpmc_at_the_exact_boundary(self, smpmc_tiny, method):
+        result = _run(smpmc_tiny.factory.build(), smpmc_tiny.task, threshold=25, method=method)
         assert result.success
         assert str(result.assignment) == "x1=1, x2=4, x3=8"
 
-    def test_agrees_with_smpmc_below_the_boundary(self, smpmc_tiny):
-        result = _run(smpmc_tiny.factory.build(), smpmc_tiny.task, threshold=24, method="cegis")
+    def test_agrees_with_smpmc_below_the_boundary(self, smpmc_tiny, method):
+        result = _run(smpmc_tiny.factory.build(), smpmc_tiny.task, threshold=24, method=method)
         assert not result.success
 
 

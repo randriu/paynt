@@ -9,7 +9,8 @@ template<typename ValueType>
 void bindings_pomdp_vt(py::module& m) {
 
     synthesis::bindTemplateClass<ValueType, synthesis::PomdpManager<ValueType>>(m, "PomdpManager", "POMDP manager")
-        .def(py::init<storm::models::sparse::Pomdp<ValueType> const&>(), "Constructor.", py::arg("pomdp"))
+        // the manager keeps a reference to the POMDP: keep it alive as long as the manager
+        .def(py::init<storm::models::sparse::Pomdp<ValueType> const&>(), "Constructor.", py::arg("pomdp"), py::keep_alive<1, 2>())
         .def("set_observation_memory_size", &synthesis::PomdpManager<ValueType>::setObservationMemorySize, "Set memory size to a selected observation.", py::arg("observation"), py::arg("memory_size"))
         .def("set_global_memory_size", &synthesis::PomdpManager<ValueType>::setGlobalMemorySize, "Set memory size to all observations.", py::arg("memory_size"))
         .def("construct_mdp", &synthesis::PomdpManager<ValueType>::constructMdp, "Unfold memory model (a priori memory update) into the POMDP.")

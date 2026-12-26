@@ -60,6 +60,9 @@ class ColoredMdp:
         # feature-specific companion data (e.g. paynt.pomdp._utils.PomdpInfo), attached by the factory;
         # None for "generic" and for features with no extra state (e.g. "decpomdp")
         self.feature_info: Any = None
+        # the universally quantified parameters: a design fixes the others and must work for every value of these (the environment of a family of MDPs, the
+        # opponent of a game), see paynt.synthesizer.forall
+        self.forall_parameters: list[int] = []
 
         # internal plumbing needed by build()/scheduler_selection() below, not part of the public contract
         self.subsystem_builder_options = paynt.model.model.SubmodelBuilder.default_builder_options()
@@ -141,6 +144,13 @@ class ColoredMdp:
         best policy for the single property of the specification -- in the direction that satisfies it, as when it was checked -- so the uncolored choices it
         takes are in the mask too. None if that property is step-bounded: its best policy depends on the step, and Storm gives none.
         """
+        if self.forall_parameters:
+            # a design: the choices of every value of the universally quantified parameters
+            model, _choices = self.build(assignment)
+            choices = stormpy.datastructures.BitVector(self.underlying_mdp.nr_choices, False)
+            for choice in model.underlying_mdp_choice_map:
+                choices.set(choice, True)
+            return choices
         model = self.build_assignment(assignment)
         if model.is_deterministic:
             choices = stormpy.datastructures.BitVector(self.underlying_mdp.nr_choices, False)
@@ -166,7 +176,7 @@ class ColoredMdp:
         :param prop: the property the scheduler is for; needed if it is a conditional property, whose scheduler has memory (see paynt.utils.conditional)
         """
         paynt.utils.error_handling.require_pair_list_coloring(
-            self.coloring, "generic AR and Hybrid (scheduler_selection)", "use --method onebyone, cegis or smpmc"
+            self.coloring, "generic AR and Hybrid (scheduler_selection)", "use --engine onebyone, cegis or smpmc"
         )
         if prop is not None and prop.is_conditional:
             choices = paynt.utils.conditional.scheduler_choice_mask(self.underlying_mdp, mdp, prop, scheduler)

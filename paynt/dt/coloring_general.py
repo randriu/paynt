@@ -80,7 +80,7 @@ def decision_tree_coloring(
             raise paynt.utils.error_handling.InvalidInputError(
                 f"the general coloring of decision trees keeps the actions unavailable at a state in one 64-bit word, which holds action indices up to "
                 f"{_MAX_UNAVAILABLE_ACTION_INDEX}, but action {action_labels[highest_unavailable]!r} (index {highest_unavailable} of {num_actions}) is "
-                "unavailable at some state: use --method ar for this model"
+                "unavailable at some state: use --engine ar for this model"
             )
 
     # Parameters are allocated in the order in which ColoringSmt's createHoles assigns hole ids: a pre-order, true-child-first walk of the tree.

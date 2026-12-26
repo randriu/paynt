@@ -5,82 +5,82 @@
 [[case]]
 name = "ar-dpm-demo"
 project = "dpm-demo"
-args = ["--method", "ar"]
+args = ["--engine", "ar"]
 expected = "optimum: 9100.064279"
 
 [[case]]
 name = "ar-dpm-demo-requests"
 project = "dpm-demo-jair24"
-args = ["--props", "requests.props", "--method", "ar"]
+args = ["--props", "requests.props", "--engine", "ar"]
 expected = "optimum: 713.272961"
 
 [[case]]
 name = "ar-grid-easy"
 project = "grid"
-args = ["--props", "easy.props", "--method", "ar"]
+args = ["--props", "easy.props", "--engine", "ar"]
 expected = "feasible: no"
 
 [[case]]
 name = "ar-grid-jair24"
 project = "grid-jair24"
-args = ["--method", "ar"]
+args = ["--engine", "ar"]
 expected = "optimum: 0.926768"
 
 [[case]]
 name = "cegis-grid-easy"
 project = "grid"
-args = ["--props", "easy.props", "--method", "cegis"]
+args = ["--props", "easy.props", "--engine", "cegis"]
 expected = "feasible: no"
 
 [[case]]
 name = "cegis-kydie"
 project = "kydie"
-args = ["--method", "cegis"]
+args = ["--engine", "cegis"]
 expected = "optimum: 3.666667"
 
 [[case]]
 name = "cegis-herman-custom"
 project = "herman-custom"
-args = ["--method", "cegis"]
+args = ["--engine", "cegis"]
 expected = "optimum: 18.193061"
 
 [[case]]
 name = "hybrid-grid-easy"
 project = "grid"
-args = ["--props", "easy.props", "--method", "hybrid"]
+args = ["--props", "easy.props", "--engine", "hybrid"]
 expected = "feasible: no"
 deterministic = false
 
 [[case]]
 name = "hybrid-dpm-demo"
 project = "dpm-demo"
-args = ["--method", "hybrid"]
+args = ["--engine", "hybrid"]
 expected = "optimum: 9100.064279"
 deterministic = false
 
 [[case]]
 name = "hybrid-herman-custom"
 project = "herman-custom"
-args = ["--method", "hybrid"]
+args = ["--engine", "hybrid"]
 expected = "optimum: 18.193061"
 deterministic = false
 
 [[case]]
 name = "smpmc-grid-easy"
 project = "grid"
-args = ["--props", "easy.props", "--method", "smpmc"]
+args = ["--props", "easy.props", "--engine", "smpmc"]
 expected = "feasible: no"
 
 [[case]]
 name = "smpmc-grid-jair24"
 project = "grid-jair24"
-args = ["--method", "smpmc"]
+args = ["--engine", "smpmc"]
 expected = "optimum: 0.926742"
 
 [[case]]
 name = "smpmc-maze-jair24"
 project = "maze-jair24"
-args = ["--method", "smpmc"]
+args = ["--engine", "smpmc"]
 expected = "optimum: 8.133857"
 
 [[case]]
@@ -110,40 +110,63 @@ expected = "optimum: 7.372105"
 [[case]]
 name = "policytree-dpm-switch-q10"
 project = "dpm-switch-q10"
+args = ["--policy-tree"]
 expected = "satisfied 2670/14580 members"
 
 [[case]]
 name = "policytree-obstacles-8-6-skip"
 project = "obstacles-8-6-skip"
+args = ["--policy-tree"]
 expected = "satisfied 42120/46656 members"
 
 [[case]]
 name = "policytree-uav-roz"
 project = "uav-roz"
+args = ["--policy-tree"]
 expected = "satisfied 4451/4500 members"
-
-[[case]]
-name = "robust-obstacles-10-6-skip-easy"
-project = "obstacles-10-6-skip-easy"
-args = ["--method", "smpmc", "--constraint", "exists_forall"]
-expected = "feasible: yes"
-
-[[case]]
-name = "robust-obstacles-10-9-pull"
-project = "obstacles-10-9-pull"
-args = ["--method", "smpmc", "--constraint", "exists_forall"]
-expected = "feasible: no"
 
 [[case]]
 name = "robust-dpm-switch-q10"
 project = "dpm-switch-q10"
-args = ["--method", "smpmc", "--constraint", "exists_forall"]
+expected = "feasible: no"
+
+[[case]]
+name = "robust-obstacles-8-6-skip"
+project = "obstacles-8-6-skip"
+expected = "feasible: no"
+
+[[case]]
+name = "robust-uav-roz"
+project = "uav-roz"
 expected = "feasible: no"
 
 [[case]]
 name = "robust-rover-1000"
 project = "rover-1000"
-args = ["--method", "smpmc", "--constraint", "exists_forall"]
+expected = "feasible: no"
+
+[[case]]
+name = "robust-smpmc-obstacles-10-6-skip-easy"
+project = "obstacles-10-6-skip-easy"
+args = ["--engine", "smpmc"]
+expected = "feasible: yes"
+
+[[case]]
+name = "robust-smpmc-obstacles-10-9-pull"
+project = "obstacles-10-9-pull"
+args = ["--engine", "smpmc"]
+expected = "feasible: no"
+
+[[case]]
+name = "robust-smpmc-dpm-switch-q10"
+project = "dpm-switch-q10"
+args = ["--engine", "smpmc"]
+expected = "feasible: no"
+
+[[case]]
+name = "robust-smpmc-rover-1000"
+project = "rover-1000"
+args = ["--engine", "smpmc"]
 expected = "feasible: no"
 
 [[case]]

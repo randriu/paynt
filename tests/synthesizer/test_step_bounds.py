@@ -20,7 +20,7 @@ class TestDesignFamily:
     @pytest.mark.parametrize("method, engine", [("ar", "AR"), ("cegis", "CEGIS"), ("hybrid", "CEGIS")])
     def test_ar_and_cegis_refuse_it(self, tmp_path, method, engine):
         factory, task = load(tmp_path, "tests/edge-cases", "until.templ", 'Pmax=? [F<=1 "goal"]')
-        with pytest.raises(NotImplementedError, match=f"^{engine} .*does not support step-bounded properties.*use --method onebyone or smpmc"):
+        with pytest.raises(NotImplementedError, match=f"^{engine} .*does not support step-bounded properties.*use --engine onebyone or smpmc"):
             paynt.api.get_synthesizer(factory, task, method)
 
     @pytest.mark.parametrize("method", ["onebyone", "smpmc"])
@@ -38,30 +38,27 @@ class TestMdpFamily:
     def test_the_policy_tree_refuses_it_and_rewards(self, tmp_path, prop_text, refusal):
         factory, task = load(tmp_path, "tests/edge-cases", "step-bounded-family.templ", prop_text)
         with pytest.raises(NotImplementedError, match=f"^the policy tree .*{refusal}"):
-            paynt.api.get_synthesizer(factory, task, "ar")
+            paynt.api.get_synthesizer(factory, task, "ar", policy_tree=True)
 
     @pytest.mark.parametrize("method", ["onebyone", "smpmc"])
-    def test_onebyone_and_smpmc_report_no_policy(self, tmp_path, method, caplog):
+    def test_onebyone_and_smpmc_find_the_robust_policy(self, tmp_path, method):
+        # one memoryless policy for both environments: safe, 0.75 in each
         factory, task = load(tmp_path, "tests/edge-cases", "step-bounded-family.templ", 'Pmax=? [F<=2 "goal"]')
         result = paynt.api.get_synthesizer(factory, task, method).run()
-        assert str(result.assignment) == "a=0"
-        assert result.value == pytest.approx(0.9)
-        assert result.selected_choices is None
-        assert "no policy is reported for a=0" in caplog.text
+        assert str(result.assignment).endswith("=safe")
+        assert result.value == pytest.approx(0.75)
 
     def test_verifying_a_robust_result_refuses_it(self, tmp_path):
-        factory, task = load(
-            tmp_path, "tests/edge-cases", "step-bounded-family.templ", 'P>=0.5 [F<=2 "goal"]', constraint_name="exists_forall", verify_robust=True
-        )
+        factory, task = load(tmp_path, "tests/edge-cases", "step-bounded-family.templ", 'P>=0.5 [F<=2 "goal"]', verify_robust=True)
         with pytest.raises(NotImplementedError, match="^--smpmc-verify-robust does not support step-bounded properties.*drop the option"):
             paynt.api.get_synthesizer(factory, task, "smpmc")
 
 
 class TestDecisionTree:
-    @pytest.mark.parametrize("dtnest, refusal", [(False, "decision-tree synthesis with --method ar"), (True, "--dtnest")])
+    @pytest.mark.parametrize("dtnest, refusal", [(False, "decision-tree synthesis with --engine ar"), (True, "--dtnest")])
     def test_ar_refuses_it(self, tmp_path, dtnest, refusal):
         factory, task = load(tmp_path, "tests/dt-maze", "sketch.templ", "Pmax=? [F<=5 goal]", tree_depth=1)
-        with pytest.raises(NotImplementedError, match=f"^{refusal} does not support step-bounded properties.*--method smpmc"):
+        with pytest.raises(NotImplementedError, match=f"^{refusal} does not support step-bounded properties.*--engine smpmc"):
             paynt.api.get_synthesizer(factory, task, "ar", dtnest=dtnest)
 
     def test_smpmc_checks_it(self, tmp_path):

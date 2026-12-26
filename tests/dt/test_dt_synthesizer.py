@@ -68,6 +68,14 @@ class TestPomdpTrees:
         synthesizer.synthesize_tree(depth)
         assert synthesizer.best_tree_value == pytest.approx(optimum, abs=1e-6)
 
+    @pytest.mark.parametrize("method", ["onebyone", "cegis"])
+    @pytest.mark.parametrize(("project", "memory_size", "optimum"), [("tests/dt-pomdp", 1, 7 / 12), ("tests/dt-fsc", 2, 1 / 2)])
+    def test_the_other_engines_find_the_best_tree_of_depth_1(self, method, project, memory_size, optimum):
+        factory, task = load_sketch(project, task_kwargs={"tree_depth": 0, "memory_size": memory_size})
+        synthesizer = paynt.dt.DtSynthesizer(factory, task, method=method)
+        synthesizer.synthesize_tree(1)
+        assert synthesizer.best_tree_value == pytest.approx(optimum, abs=1e-6)
+
     def test_the_fsc_of_a_tree_takes_the_action_of_its_leaf(self):
         """Dt-pomdp: a for o=0 and o=3, b for o=1 and o=2, see its sketch."""
         factory, task = load_sketch("tests/dt-pomdp", task_kwargs={"tree_depth": 2})
@@ -126,7 +134,7 @@ class TestPomdpTrees:
         factory, task = load_sketch(project, task_kwargs={"tree_depth": 0}, properties=properties)
         assert paynt.dt.DtSynthesizer(factory, task).scheduler_value_name == name
 
-    @pytest.mark.parametrize("method", ["ar", "smpmc"])
+    @pytest.mark.parametrize("method", paynt.dt._utils.DT_INNER_METHODS)
     def test_a_tree_with_no_variable_to_split_on_is_a_leaf(self, tmp_path, method):
         """BLIND: a guess wins with 1/2."""
         (tmp_path / "sketch.templ").write_text(BLIND)

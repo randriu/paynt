@@ -2,8 +2,13 @@ from __future__ import annotations
 
 from typing import Any
 
+import paynt.colored_mdp
+import paynt.parameter_space.constraints
 import paynt.parameter_space.parameter_space
+import paynt.parameter_space.smt
+import paynt.synthesizer.forall
 import paynt.synthesizer.search_node
+import paynt.task
 import paynt.synthesizer.synthesizer
 import paynt.utils.error_handling
 
@@ -13,29 +18,47 @@ logger = logging.getLogger(__name__)
 
 
 class SynthesizerOneByOne(paynt.synthesizer.synthesizer.Synthesizer):
+    def __init__(self, colored_mdp: paynt.colored_mdp.ColoredMdp, task: paynt.task.SynthesisTask):
+        super().__init__(colored_mdp, task)
+        # no constraint unless one is requested via --constraint
+        self.constraint = paynt.parameter_space.constraints.build_constraint(task.constraint_name) if task.constraint_name else None
+
     @property
     def method_name(self) -> str:
         return "1-by-1"
 
     def synthesize_one(self, node: paynt.synthesizer.search_node.SearchNode) -> paynt.parameter_space.parameter_space.ParameterSpace | None:
+        smt_solver = None
+        if self.constraint is not None:
+            smt_solver = paynt.parameter_space.smt.SmtSolver(self.colored_mdp.parameter_space, self.constraint, self.colored_mdp, self.task)
 
-        for parameter_combination in node.parameter_space.all_combinations():
+        if self.colored_mdp.forall_parameters:
+            assignments = paynt.synthesizer.forall.designs(self.colored_mdp, node.parameter_space)
+        else:
+            assignments = (node.parameter_space.construct_assignment(combination) for combination in node.parameter_space.all_combinations())
+        for assignment in assignments:
             if self.resource_limit_reached():
                 break
 
-            assignment = node.parameter_space.construct_assignment(parameter_combination)
-            try:
-                dtmc = self.colored_mdp.build_assignment(assignment)
-            except paynt.utils.error_handling.DeadlockedDesigns as error:
-                logger.warning(error)
+            if smt_solver is not None and not smt_solver.admits(assignment):
                 self.explore(assignment)
                 continue
             assert self.stat is not None
-            self.stat.iteration(dtmc)
-            result = dtmc.check_specification(self.task.specification, short_evaluation=True)
+            if self.forall is not None:
+                design_result = self.forall.check(assignment, short_evaluation=True, stat=self.stat)
+                accepting, improving_value = design_result.accepting(self.task.specification)
+            else:
+                try:
+                    dtmc = self.colored_mdp.build_assignment(assignment)
+                except paynt.utils.error_handling.DeadlockedDesigns as error:
+                    logger.warning(error)
+                    self.explore(assignment)
+                    continue
+                self.stat.iteration(dtmc)
+                result = dtmc.check_specification(self.task.specification, short_evaluation=True)
+                accepting, improving_value = result.accepting_dtmc(self.task.specification)
             self.explore(assignment)
 
-            accepting, improving_value = result.accepting_dtmc(self.task.specification)
             if accepting is None:
                 # sound mode: the bounds leave its verdict open
                 self.record_undecided(assignment)
