@@ -198,7 +198,10 @@ class Sketch:
 
         paynt.utils.error_handling.require_labels_and_reward_models(specification, explicit_model)
         specification.transform_until_to_eventually(explicit_model)
-        paynt.utils.error_handling.require_certifiable_rewards(specification, explicit_model, certify)
+        negative = specification.properties_with_negative_rewards(explicit_model)
+        paynt.utils.error_handling.require_no_negative_rewards_in_sound_mode(negative, sound, certify)
+        if negative:
+            paynt.specification.property.Property.set_negative_rewards(use_exact)
         logger.info(f"found the following specification {specification}")
 
         if export is not None:

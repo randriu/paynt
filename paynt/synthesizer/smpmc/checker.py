@@ -293,5 +293,7 @@ class ColoredMdpTheory:
             env.solver().min_max().method = stormpy.environments.MinMaxMethod.POLICY_ITERATION
             if not self.prop.sound:
                 env.solver().min_max().maximal_number_of_iterations = self.prop.max_minmax_iterations
+            if self.prop.negative_rewards:
+                self.prop.use_solvers_for_negative_rewards(env.solver())
             self._policy_iteration_environment = env
         return self._policy_iteration_environment

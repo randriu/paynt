@@ -104,6 +104,8 @@ class Property:
     sound: bool = False
     # --certify (implies --sound): the bounds of every check are those of a Storm certificate checked against the model (see model_check)
     certify: bool = False
+    # whether an expected reward of the loaded sketch has a negative reward (see use_solvers_for_negative_rewards)
+    negative_rewards: bool = False
     # Storm's method for certificates: interval iteration that rounds each bound in its sound direction
     certificate_method: str = "fp-roundii"
     # --conditional-algorithm: Storm's algorithm for conditional properties (see CONDITIONAL_ALGORITHMS)
@@ -128,6 +130,7 @@ class Property:
 
     @classmethod
     def initialize(cls, use_exact: bool = False) -> None:
+        cls.negative_rewards = False
         cls.environment = stormpy.Environment()
         cls.environment_expected_visits = stormpy.Environment()
         cls.environment_expected_visits.solver().set_linear_equation_solver_type(stormpy.environments.EquationSolverType.TOPOLOGICAL)
@@ -154,6 +157,25 @@ class Property:
         if use_exact:
             # Storm computes a conditional value exactly only with precision 0, its default in exact arithmetic (set_model_checking_precision overrides it)
             cls.environment.modelchecker().conditional().precision = stormpy.Rational(0)
+
+    @classmethod
+    def use_solvers_for_negative_rewards(cls, solver: Any) -> None:
+        """Set the methods of solver, a Storm solver environment, that work with negative rewards.
+
+        Storm takes 0 for a lower bound on every expected reward. With negative rewards it is none: optimistic value iteration stops too early, and gmm++ rounds
+        negative values up to 0. Value iteration (or policy iteration) and state elimination do not use the bound.
+        """
+        if solver.min_max().method == stormpy.environments.MinMaxMethod.OPTIMISTIC_VALUE_ITERATION:
+            solver.min_max().method = stormpy.environments.MinMaxMethod.VALUE_ITERATION
+        solver.set_linear_equation_solver_type(stormpy.environments.EquationSolverType.ELIMINATION)
+
+    @classmethod
+    def set_negative_rewards(cls, use_exact: bool = False) -> None:
+        """Note that the loaded sketch has negative rewards, and solve it accordingly."""
+        assert cls.environment is not None, "Property.initialize must be called before setting negative rewards"
+        cls.negative_rewards = True
+        if not use_exact:
+            cls.use_solvers_for_negative_rewards(cls.environment.solver())
 
     @classmethod
     def model_check(cls, model: Any, formula: Any, only_initial_states: bool = False, capped: bool = True) -> Any:
@@ -189,6 +211,9 @@ class Property:
         the iteration cap.
         """
         assert cls.environment is not None, "Property.initialize must be called before model checking"
+        if cls.negative_rewards:
+            # they rest on 0 as a lower bound
+            return paynt.specification.bounds.Bounds()
         min_max = cls.environment.solver().min_max()
         stopped_by_cap = (
             capped
@@ -638,6 +663,22 @@ class Specification:
 
     def can_be_improved(self) -> bool:
         return any(prop.can_be_improved for prop in self.all_properties())
+
+    def properties_with_negative_rewards(self, model: Any) -> list[Property]:
+        """The expected rewards whose reward model in model has a negative reward."""
+        negative = []
+        for prop in self.all_properties():
+            if not prop.reward:
+                continue
+            # an unnamed reward operator refers to the only reward model
+            names = [prop.formula.reward_name] if prop.formula.has_reward_model_name() else list(model.reward_models.keys())
+            for reward_model in (model.reward_models[name] for name in names):
+                vectors = [reward_model.state_rewards] if reward_model.has_state_rewards else []
+                vectors += [reward_model.state_action_rewards] if reward_model.has_state_action_rewards else []
+                if any(reward < 0 for vector in vectors for reward in vector):
+                    negative.append(prop)
+                    break
+        return negative
 
     @property
     def contains_maximizing_reward_properties(self) -> bool:

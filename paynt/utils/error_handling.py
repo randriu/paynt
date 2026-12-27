@@ -607,25 +607,20 @@ def require_sound_specification(specification: paynt.specification.property.Spec
         )
 
 
-def require_certifiable_rewards(specification: paynt.specification.property.Specification, model: Any, certify: bool) -> None:
-    """With --certify, raise NotImplementedError for an expected reward whose reward model has a negative reward: Storm gives it no certificate."""
-    if not certify:
-        return
-    negative = []
-    for prop in specification.all_properties():
-        if not prop.reward:
-            continue
-        # an unnamed reward operator refers to the only reward model
-        names = [prop.formula.reward_name] if prop.formula.has_reward_model_name() else list(model.reward_models.keys())
-        for name in names:
-            reward_model = model.reward_models[name]
-            vectors = [reward_model.state_rewards] if reward_model.has_state_rewards else []
-            vectors += [reward_model.state_action_rewards] if reward_model.has_state_action_rewards else []
-            if any(reward < 0 for vector in vectors for reward in vector):
-                negative.append(str(prop).strip())
-                break
-    if negative:
-        raise UnsupportedError(f"--certify does not support negative rewards, as in {'; '.join(negative)}: Storm gives them no certificates")
+def require_no_negative_rewards_in_sound_mode(negative: list[paynt.specification.property.Property], sound: bool, certify: bool) -> None:
+    """In sound mode, raise NotImplementedError for negative, the expected rewards with a negative reward: Storm's bounds on them can be wrong, and it gives
+    them no certificate."""
+    if negative and (sound or certify):
+        properties = "; ".join(str(prop).strip() for prop in negative)
+        option, reason = ("--certify", "Storm gives them no certificates") if certify else ("--sound", "Storm's bounds do not hold for them")
+        raise UnsupportedError(f"{option} does not support negative rewards, as in {properties}: {reason}")
+
+
+def require_no_negative_rewards(negative_rewards: bool) -> None:
+    """Raise NotImplementedError for negative rewards, which CEGIS, and hybrid with it, does not support: a counterexample counts no reward for the states it
+    leaves out, which bounds their value only if no reward is negative."""
+    if negative_rewards:
+        raise UnsupportedError("CEGIS (also inside hybrid) does not support negative rewards; use --engine ar, onebyone or smpmc")
 
 
 def _identifiers(expression: Any) -> set[str]:

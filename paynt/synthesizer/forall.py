@@ -124,6 +124,8 @@ def policy_iteration() -> Generator[None]:
     min_max.maximal_number_of_iterations = paynt.specification.property.Property.max_minmax_iterations
     # each policy solved directly (SparseLU, as in sound mode): an iterative solver may not converge on the chains that stopped value iteration either
     solver.set_linear_equation_solver_type(stormpy.environments.EquationSolverType.EIGEN)
+    if paynt.specification.property.Property.negative_rewards:
+        paynt.specification.property.Property.use_solvers_for_negative_rewards(solver)
     try:
         yield
     finally:

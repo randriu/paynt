@@ -36,6 +36,7 @@ class SynthesizerCEGIS(paynt.synthesizer.synthesizer.Synthesizer):
         self.conflict_generator = paynt.synthesizer.conflict_generator.auto.ConflictGeneratorAuto(colored_mdp, task)
 
         paynt.utils.error_handling.require_no_maximizing_reward(self.task.specification)
+        paynt.utils.error_handling.require_no_negative_rewards(paynt.specification.property.Property.negative_rewards)
 
         # no constraint unless one is requested via --constraint
         self.constraint = paynt.parameter_space.constraints.build_constraint(task.constraint_name) if task.constraint_name else None
