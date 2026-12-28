@@ -49,6 +49,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+import json
+
 import z3
 
 import payntbind.synthesis
@@ -349,6 +351,79 @@ class ColoringBuilder:
         self._choice_rows: list[list[int]] = [[] for _ in range(self.num_choices)]
         self._choice_root: list[int | None] = [None] * self.num_choices
         self._parameters: list[Any] | None = None
+        # set by for_model
+        self._parameter_space: paynt.parameter_space.parameter_space.ParameterSpace | None = None
+        self._choice_labels: list[set[str]] = []
+        self._valuations: list[dict[str, Any]] = []
+
+    @classmethod
+    def for_model(cls, mdp: Any, parameter_space: paynt.parameter_space.parameter_space.ParameterSpace) -> ColoringBuilder:
+        """A builder for the choices of a sparse MDP of stormpy that knows the names of its actions and state variables and of the parameters:
+
+            builder = ColoringBuilder.for_model(mdp, parameter_space)
+            builder.color(builder.choices("fast"), builder.parameter("threshold") > builder.state_variable("x"))
+            builder.color(builder.choices("slow", x=6), builder.option_is("last", "slow"))
+            coloring = builder.build()
+
+        :param mdp: with state valuations and choice labels, see paynt.build_model
+        """
+        builder = cls(mdp.nondeterministic_choice_indices, parameter_space.num_parameters)
+        builder._parameter_space = parameter_space
+        builder._choice_labels = [set(mdp.choice_labeling.get_labels_of_choice(choice)) for choice in range(mdp.nr_choices)]
+        builder._valuations = [json.loads(str(mdp.state_valuations.to_json(state))) for state in range(mdp.nr_states)]
+        return builder
+
+    def _named_parameter(self, name: str) -> tuple[Any, list[Any]]:
+        """The variable of the parameter and its option labels."""
+        assert self._parameter_space is not None, "a builder knows names only if it is made by ColoringBuilder.for_model"
+        names = self._parameter_space.parameter_to_name
+        if names.count(name) != 1:
+            raise ValueError(f"{names.count(name) or 'no'} parameters have the name {name!r}, the parameters are {names}")
+        return self.parameters[names.index(name)], self._parameter_space.parameter_to_option_labels[names.index(name)]
+
+    def parameter(self, name: str) -> Any:
+        """The value of a parameter whose options are integers, as a z3py Int term."""
+        variable, labels = self._named_parameter(name)
+        if not all(type(label) is int for label in labels):
+            raise ValueError(f"the options of the parameter {name!r} are not integers, use option_is: {labels}")
+        if labels == list(range(len(labels))):
+            return variable
+        value = z3.IntVal(labels[-1])
+        for option, label in enumerate(labels[:-1]):
+            value = z3.If(variable == option, label, value)
+        return value
+
+    def option_is(self, name: str, label: Any) -> Any:
+        """The formula that the parameter has the option of this label."""
+        variable, labels = self._named_parameter(name)
+        if label not in labels:
+            raise ValueError(f"the parameter {name!r} has no option {label!r}, its options are {labels}")
+        return variable == labels.index(label)
+
+    def _values_of(self, variable: str) -> list[Any]:
+        assert self._valuations, "a builder knows names only if it is made by ColoringBuilder.for_model"
+        if variable not in self._valuations[0]:
+            raise ValueError(f"the model has no state variable {variable!r}, its variables are {list(self._valuations[0])}")
+        return [valuation[variable] for valuation in self._valuations]
+
+    def state_variable(self, name: str) -> Any:
+        """The value of a variable of the model in the state of a choice, as a z3py term: an Int, or a Bool for a boolean variable."""
+        values = self._values_of(name)
+        column = self.state_column(values)
+        return column == 1 if isinstance(values[0], bool) else column
+
+    def choices(self, action: str, /, **values: Any) -> list[int]:
+        """The choices with this action, in all states or in those where variables have the given values."""
+        if not any(action in labels for labels in self._choice_labels):
+            raise ValueError(f"no choice has the action {action!r}, the actions are {sorted(set().union(*self._choice_labels))}")
+        columns = [(self._values_of(name), value) for name, value in values.items()]
+        return [
+            choice
+            for state in range(self.num_states)
+            if all(column[state] == value for column, value in columns)
+            for choice in range(self.row_groups[state], self.row_groups[state + 1])
+            if action in self._choice_labels[choice]
+        ]
 
     @property
     def parameters(self) -> list[Any]:
@@ -452,12 +527,14 @@ class ColoringBuilder:
         """Compile a z3py formula (built over self.parameters / data columns / in_bits) into a reusable Template."""
         return Template(_Walker(self).walk_formula(formula))
 
-    def color(self, choices: int | Iterable[int], template: Template) -> None:
-        """Color one choice, or every choice in an iterable of choice indices, with template.
+    def color(self, choices: int | Iterable[int], template: Any) -> None:
+        """Color one choice, or every choice in an iterable of choice indices, with template, which may also be a z3py formula (see template).
 
         Every choice may be colored at most once; choices never colored stay uncolored (always enabled), matching Coloring's own convention.
         """
         indices = [choices] if isinstance(choices, int) else list(choices)
+        if not isinstance(template, Template):
+            template = self.template(template)
         for choice in indices:
             if self._choice_root[choice] is not None:
                 raise ValueError(f"choice {choice} is already colored")
@@ -467,12 +544,13 @@ class ColoringBuilder:
         """Produce the coloring: a payntbind.synthesis.Coloring if every color is a conjunction of (parameter == option) pairs, else a ColoringGeneral.
 
         :param parameter_space: the parameters colors are formulas over. Only needed for the standard coloring, which is sized by the number of options of every
-            parameter: without it the coloring is always general.
+            parameter: without it the coloring is always general. A builder made by for_model has it.
         :param general: True for a ColoringGeneral whatever the colors are; False for the standard Coloring, raising a ValueError naming the first choice whose
             color cannot be one (or if there is no parameter_space); None (default) to get the standard Coloring whenever it can represent every color.
         """
         if general is True:
             return self._build_general()
+        parameter_space = parameter_space or self._parameter_space
         if parameter_space is None:
             if general is False:
                 raise ValueError("the standard coloring is sized by the number of options of every parameter: build() needs the parameter_space")

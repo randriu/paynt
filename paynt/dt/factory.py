@@ -56,6 +56,7 @@ class DtColoredMdpFactory:
             paynt.utils.error_handling.require_scheduler_mapping_without_memory(memory_size, getattr(build_task, "scheduler_path", None))
             mdp, valuations, self.pomdp_tree_info = pomdp_tree_model(mdp, memory_size)
         else:
+            paynt.utils.error_handling.require_state_valuations(mdp)
             valuations = get_state_valuations(mdp)
 
         # identify relevant states: non-absorbing states with more than one action
@@ -138,6 +139,8 @@ class DtColoredMdpFactory:
         decision_tree = DecisionTree(self.action_labels, self.variables)
         # with no variable to split on (the relevant states share one valuation), a tree is a leaf
         decision_tree.set_depth(depth + self.memory_split_levels if self.variables else 0)
+        if self.pomdp_tree_info is not None and self.pomdp_tree_info.memory_variable is not None:
+            decision_tree.decisions = self.pomdp_tree_info.label_decision
 
         variables = decision_tree.variables
         variable_name = [v.name for v in variables]

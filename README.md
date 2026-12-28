@@ -109,7 +109,6 @@ SAYNT [6] and Storm associated options (pomdp-api branch of Storm and Stormpy ar
 - ``--prune-storm``: if enabled Storm results are used to prune the family of FSCs
 - ``--unfold-strategy-storm [paynt|storm|cutoff]``: sets how the memory is unfolded [default: ``storm``]
 - ``--use-storm-cutoffs``: if enabled the actions from cut-offs are considered in the prioritization and unfolding
-- ``--export-synthesis PATH``: stores the synthesis result to speciefied PATH
 
 Options for conditional reachability properties ``P [F target || F condition]`` (the probability of reaching the target given that the condition is reached), which AR, one-by-one and SMPMC support on DTMC sketches and POMDPs (also with ``--fsc-synthesis``, but not with SAYNT); a design that never reaches the condition satisfies none:
 - ``--conditional-parameters [shared|per-phase]``: by default every design sets the parameters once; with ``per-phase``, the parameters may be set anew once the condition is reached (copies ``<name>@condition``) and once the target is reached first (copies ``<name>@target``), not with ``--fsc-synthesis`` [default: ``shared``]
@@ -124,6 +123,7 @@ Options for model checking:
 Other options:
 - ``--help``: shows the help message of the PAYNT and aborts
 - ``--export [jani|drn|pomdp]``: exports the model to *.drn/*.pomdp and aborts
+- ``--export-synthesis PATH``: writes the synthesis result to PATH.json: the values of the parameters, the finite-state controller, the decision tree, the policy or the policy tree. A controller or a tree is also drawn, to PATH.dot and PATH.png (needs [Graphviz](https://graphviz.org))
 
 
 Here are various PAYNT calls:
@@ -137,6 +137,20 @@ timeout 10s python3 -m paynt models/archive/uai22-pomdp/grid-avoid-4-0 --fsc-syn
 python3 -m paynt models/archive/cav23-saynt/4x3-95 --fsc-synthesis --storm-pomdp --iterative-storm 180 60 10
 python3 -m paynt models/archive/cav23-saynt/rocks-12 --fsc-synthesis --storm-pomdp --get-storm-result 0
 ```
+
+## Using PAYNT from Python
+
+```python
+import paynt
+
+problem = paynt.load("models/tests/dt-maze", tree_depth=2)
+result = paynt.synthesize(problem, timeout=60)
+print(result.value)
+print(result.tree.to_string())
+result.export("maze")
+```
+
+The [examples](examples) are short notebooks that show how to synthesize parameters, finite-state controllers, decision trees and policies for families of MDPs, how to build your own colored MDP, and four larger use cases.
 
 The Python environment can be deactivated by running
 ```sh

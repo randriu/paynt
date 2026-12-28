@@ -40,6 +40,8 @@ class IterativeMemorySynthesizer:
         self.best_assignment: paynt.parameter_space.parameter_space.ParameterSpace | None = None
         self.best_assignment_value: Any = None
         self.best_memory_size: int | None = None
+        # the unfolding of best_assignment, whose parameters only this one has (self.colored_mdp moves on to larger ones)
+        self.best_colored_mdp: paynt.colored_mdp.ColoredMdp | None = None
         # what stopped the run: it searches ever larger memory sizes until a limit or SIGINT
         self.stopped_by: str | None = None
 
@@ -54,6 +56,7 @@ class IterativeMemorySynthesizer:
             self.best_assignment = assignment
             self.best_assignment_value = synthesizer.best_assignment_value
             self.best_memory_size = self.current_memory_size
+            self.best_colored_mdp = self.colored_mdp
         assert synthesizer.stat is not None
         if not print_stats:
             # one line for each memory size, one summary of the run at its end
@@ -96,8 +99,6 @@ class IterativeMemorySynthesizer:
             # kept across the memory sizes, like the optimum
             self.task.specification.optimality.update_optimum(optimum_threshold)
         self.strategy_iterative()
-        if self.task.export_synthesis_filename_base is not None:
-            logger.info(f"--export-synthesis is not yet supported for {type(self).__name__} (only for SAYNT)")
         result = self.build_result()
         result.stopped_by = self.stopped_by
         if self.stat is not None:
@@ -109,4 +110,9 @@ class IterativeMemorySynthesizer:
         return result
 
     def build_result(self) -> paynt.result.Result:
-        return paynt.result.Result(success=self.best_assignment is not None, value=self.best_assignment_value, assignment=self.best_assignment)
+        return paynt.result.Result(
+            success=self.best_assignment is not None,
+            value=self.best_assignment_value,
+            assignment=self.best_assignment,
+            colored_mdp=self.best_colored_mdp,
+        )

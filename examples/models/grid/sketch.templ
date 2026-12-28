@@ -1,0 +1,26 @@
+// A robot is put down anywhere on a 5x5 grid and walks home, to (1,1). It stays where it is when a move fails, or when it walks into the wall.
+mdp
+
+const double fail = 0.1;
+
+formula walking = phase=2 & !(x=1 & y=1);
+
+module robot
+    // 0 and 1: the robot is put down, 2: it walks
+    phase : [0..2] init 0;
+    x : [0..4] init 0;
+    y : [0..4] init 0;
+    [] phase=0 -> 1/5 : (x'=0) & (phase'=1) + 1/5 : (x'=1) & (phase'=1) + 1/5 : (x'=2) & (phase'=1) + 1/5 : (x'=3) & (phase'=1) + 1/5 : (x'=4) & (phase'=1);
+    [] phase=1 -> 1/5 : (y'=0) & (phase'=2) + 1/5 : (y'=1) & (phase'=2) + 1/5 : (y'=2) & (phase'=2) + 1/5 : (y'=3) & (phase'=2) + 1/5 : (y'=4) & (phase'=2);
+    [up]    walking -> 1-fail : (y'=min(y+1,4)) + fail : true;
+    [down]  walking -> 1-fail : (y'=max(y-1,0)) + fail : true;
+    [right] walking -> 1-fail : (x'=min(x+1,4)) + fail : true;
+    [left]  walking -> 1-fail : (x'=max(x-1,0)) + fail : true;
+    [home]  phase=2 & !walking -> true;
+endmodule
+
+label "home" = phase=2 & x=1 & y=1;
+
+rewards "steps"
+    walking : 1;
+endrewards

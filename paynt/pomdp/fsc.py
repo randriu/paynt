@@ -1,8 +1,13 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import json
+
+import paynt.utils.export
+
+if TYPE_CHECKING:
+    import graphviz
 
 
 class Fsc:
@@ -61,6 +66,10 @@ class FscFactored:
 
         self.observation_labels: list[str] | None = None
         self.action_labels: list[str] | None = None
+        # the values of the observables in each observation, if the POMDP has them
+        self.observation_valuations: list[dict[str, Any]] | None = None
+        # the (node, observation) pairs in which the FSC takes a decision when it runs, None if unknown; in the others, its functions are arbitrary
+        self.used_cells: set[tuple[int, int]] | None = None
 
     def __str__(self) -> str:
         return json.dumps(self.to_json(), indent=4)
@@ -103,6 +112,69 @@ class FscFactored:
         fsc.observation_labels = json_dict.get("observation_labels")
         return fsc
 
+    # an edge of the picture lists the observations with the same action, up to this number of them
+    MAX_OBSERVATIONS_IN_PICTURE = 5
+
+    def _used_cells(self) -> list[tuple[int, int]]:
+        cells = [(node, observation) for node in range(self.num_nodes) for observation in range(self.num_observations)]
+        return [(node, observation) for node, observation in cells if self.used_cells is None or (node, observation) in self.used_cells]
+
+    def _action_name(self, action: int) -> str:
+        return str(action) if self.action_labels is None else self.action_labels[action]
+
+    def observation_name(self, observation: int) -> str:
+        if self.observation_valuations is not None:
+            return paynt.utils.export.valuation_text(self.observation_valuations[observation])
+        return f"observation {observation}" if self.observation_labels is None else self.observation_labels[observation]
+
+    def rules(self) -> list[dict[str, Any]]:
+        """The FSC as a list of rules, one for each node and observation in which it takes a decision, by the names of the model.
+
+        The FSC starts in node 0. A randomized rule has the probability of each action and of each next node.
+        """
+        rules = []
+        for node, observation in self._used_cells():
+            action, update = self.action_function[node][observation], self.update_function[node][observation]
+            if action is None:
+                continue
+            if self.is_deterministic:
+                action_name: Any = self._action_name(action)
+            else:
+                action_name = {self._action_name(index): probability for index, probability in action.items()}
+            seen = self.observation_name(observation) if self.observation_valuations is None else self.observation_valuations[observation]
+            rules.append({"node": node, "observation": seen, "observation_id": observation, "action": action_name, "next_node": update})
+        return rules
+
+    def to_graphviz(self) -> graphviz.Digraph:
+        """The FSC as an automaton that reads observations and writes actions: "observation / action" on the edge to the next node."""
+        picture = paynt.utils.export.new_picture("finite-state controller")
+        picture.node("start", shape="point")
+        picture.edge("start", "0")
+        # (node, next node) -> action -> the observations
+        edges: dict[tuple[int, int], dict[str, list[int]]] = {}
+        for node, observation in self._used_cells():
+            action, update = self.action_function[node][observation], self.update_function[node][observation]
+            if action is None:
+                continue
+            actions = {action: 1.0} if self.is_deterministic else action
+            updates = {update: 1.0} if self.is_deterministic else update
+            name = " or ".join(self._action_name(index) + ("" if probability == 1 else f" ({probability:.3g})") for index, probability in actions.items())
+            for next_node, probability in updates.items():
+                label = name if probability == 1 else f"{name}, with {probability:.3g}"
+                edges.setdefault((node, next_node), {}).setdefault(label, []).append(observation)
+        for node in sorted({node for edge in edges for node in edge} | {0}):
+            picture.node(str(node), shape="circle")
+        for (node, next_node), labels in edges.items():
+            lines = []
+            for label, observations in labels.items():
+                if len(observations) > self.MAX_OBSERVATIONS_IN_PICTURE:
+                    lines.append(f"{len(observations)} observations / {label}")
+                else:
+                    lines += [f"{self.observation_name(observation)} / {label}" for observation in observations]
+            # \l ends a line and aligns it to the left
+            picture.edge(str(node), str(next_node), label="".join(paynt.utils.export.escaped(line) + "\\l" for line in lines))
+        return picture
+
     def reorder_nodes(self, node_old_to_new: list[int]) -> None:
         def renamed(update: Any) -> Any:
             if update is None:
@@ -118,6 +190,8 @@ class FscFactored:
             update_function[node_new] = [renamed(update) for update in self.update_function[node_old]]
         self.action_function = action_function
         self.update_function = update_function
+        if self.used_cells is not None:
+            self.used_cells = {(node_old_to_new[node], observation) for node, observation in self.used_cells}
 
     def reorder_actions(self, action_labels: list[str]) -> None:
         assert self.action_labels is not None
@@ -209,6 +283,8 @@ class FscFactored:
         fsc.update_function = [list(node) for node in self.update_function]
         fsc.observation_labels = self.observation_labels
         fsc.action_labels = self.action_labels
+        fsc.observation_valuations = self.observation_valuations
+        fsc.used_cells = self.used_cells
         return fsc
 
 

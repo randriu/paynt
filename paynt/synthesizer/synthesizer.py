@@ -323,9 +323,12 @@ class Synthesizer:
     def run(self, optimum_threshold: Any = None) -> paynt.result.Result:
         assignment = self.synthesize(optimum_threshold=optimum_threshold, keep_optimum=True, print_stats=False)
         value = self.best_assignment_value
-        selected_choices = None
+        selected_choices = fsc = None
         if assignment is not None and self.num_designs(assignment) == 1:
+            from paynt.pomdp import _utils as pomdp_utils
+
             selected_choices = self.colored_mdp.selected_choices(assignment, self.task.specification)
+            fsc = pomdp_utils.fsc_of_assignment(self.colored_mdp, assignment)
         result = paynt.result.Result(
             success=assignment is not None,
             value=value,
@@ -334,6 +337,8 @@ class Synthesizer:
             undecided=list(self.undecided),
             stopped_by=self.stopped_by,
             optimum_bounds=self.optimum_bounds(),
+            fsc=fsc,
+            colored_mdp=self.colored_mdp,
         )
         assert self.stat is not None
         self.stat.details = self.finish_run(result)

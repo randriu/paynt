@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import paynt.api
 import paynt.model.model
 import paynt.parameter_space.parameter_space
 import paynt.parser.sketch
@@ -16,6 +17,7 @@ import paynt.specification.property_result
 import paynt.synthesizer.search_node as search_node
 import paynt.synthesizer.synthesizer
 import paynt.synthesizer.synthesizer_ar
+import paynt.utils.coloring_builder
 import paynt.utils.timer
 
 from tests.helpers.engines import PLAIN, search
@@ -250,3 +252,25 @@ def test_option_weights_sum_the_weights_of_the_choices_by_their_colors():
     assert colored_mdp.coloring.collectHoleOptionWeights(choices, weights) == expected
     with pytest.raises(ValueError):
         colored_mdp.coloring.collectHoleOptionWeights(choices, weights[1:])
+
+
+def test_designs_that_all_behave_the_same_are_not_split(tmp_path):
+    """The value iteration of the MDP stops a bit below the 100 steps of the only Markov chain, which no design improves on."""
+    path = tmp_path / "slow.prism"
+    path.write_text("""mdp
+module m
+    s : [0..1] init 0;
+    [go] s=0 -> 0.01 : (s'=1) + 0.99 : true;
+    [stay] s=1 -> true;
+endmodule
+rewards "steps" s=0 : 1; endrewards
+label "end" = s=1;
+""")
+    mdp = paynt.api.build_model(str(path))
+    space = paynt.parameter_space.parameter_space.ParameterSpace()
+    space.add_parameter("unused", [0, 1, 2, 3])
+    coloring = paynt.utils.coloring_builder.ColoringBuilder.for_model(mdp, space).build()
+    problem = paynt.api.from_coloring(mdp, space, coloring, 'R{"steps"}min=? [F "end"]')
+    synthesizer = paynt.api.get_synthesizer(problem.factory, problem.task)
+    assert synthesizer.run().value == pytest.approx(100)
+    assert synthesizer.stat.iterations_mdp == 1

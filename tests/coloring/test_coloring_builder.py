@@ -11,16 +11,18 @@ End-to-end synthesis on such colorings is exercised via the DT template (see tes
 from __future__ import annotations
 
 import itertools
+import json
 import random
 
 import pytest
 import stormpy
 import z3
 
+import paynt.api
 import paynt.utils.coloring_builder
 import paynt.parameter_space.parameter_space
 
-from tests.helpers.models import load_colored_mdp
+from tests.helpers.models import get_sketch_paths, load_colored_mdp
 
 
 def make_parameter_space(domains):
@@ -616,3 +618,43 @@ class TestShareAction:
         builder.share_action(second, [1, 2], self.CHOICE_TO_ACTION, disable_others=True)
         parameter_space = make_parameter_space([[0, 1, 2], [0, 1]])
         builder.check_definition(parameter_space)
+
+
+class TestBuilderForModel:
+    """The names of actions, state variables and parameters, on the MDP of the trips (s=0, 1: any speed, s=2: arrived)."""
+
+    SPEEDS = ["fast", "medium", "slow"]
+
+    @pytest.fixture
+    def mdp(self):
+        return paynt.api.build_model(get_sketch_paths("tests/time-energy", "tree.templ")[0])
+
+    def test_colors_by_names_mean_what_they_say(self, mdp):
+        """Compared with the formula evaluated by hand, for every assignment and every choice."""
+        space = paynt.parameter_space.parameter_space.ParameterSpace()
+        space.add_parameter("limit", [2, 0, 1])
+        space.add_parameter("last", self.SPEEDS)
+        builder = paynt.utils.coloring_builder.ColoringBuilder.for_model(mdp, space)
+        limit, s = builder.parameter("limit"), builder.state_variable("s")
+        builder.color(builder.choices("fast"), limit > s)
+        builder.color(builder.choices("medium", s=1), z3.And(limit <= s, builder.option_is("last", "medium")))
+        coloring = builder.build()
+        colored = {
+            choice: (label, json.loads(str(mdp.state_valuations.to_json(state)))["s"])
+            for state in range(mdp.nr_states)
+            for choice in range(mdp.nondeterministic_choice_indices[state], mdp.nondeterministic_choice_indices[state + 1])
+            for label in mdp.choice_labeling.get_labels_of_choice(choice)
+        }
+        for limit_option, last_option in itertools.product(range(3), range(3)):
+            enabled = coloring.selectCompatibleChoices(space.construct_assignment([limit_option, last_option]).native)
+            limit_value, last = [2, 0, 1][limit_option], self.SPEEDS[last_option]
+            for choice, (action, stage) in colored.items():
+                expected = {"fast": limit_value > stage, "medium": stage != 1 or (limit_value <= stage and last == "medium")}.get(action, True)
+                assert enabled.get(choice) == expected, (choice, action, stage, limit_value, last)
+
+    def test_two_parameters_of_the_same_name_are_refused(self, mdp):
+        space = paynt.parameter_space.parameter_space.ParameterSpace()
+        for _ in range(2):
+            space.add_parameter("speed", self.SPEEDS)
+        with pytest.raises(ValueError, match="2 parameters have the name 'speed'"):
+            paynt.utils.coloring_builder.ColoringBuilder.for_model(mdp, space).option_is("speed", "fast")

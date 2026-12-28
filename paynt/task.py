@@ -15,6 +15,7 @@ import functools
 from collections.abc import Callable, Generator
 from typing import Any, TypeVar, cast
 
+import paynt.result
 import paynt.specification.property
 
 
@@ -135,11 +136,15 @@ Run = TypeVar("Run", bound=Callable[..., Any])
 
 
 def runs_on_specification_copy(run: Run) -> Run:
-    """Decorate the run method of a synthesizer (which has a task) so that the run updates a copy of the specification, see SynthesisTask.specification_copy."""
+    """Decorate the run method of a synthesizer (which has a task) so that the run updates a copy of the specification, see SynthesisTask.specification_copy,
+    and its result says which specification it is for."""
 
     @functools.wraps(run)
     def wrapped(self: Any, *args: Any, **kwargs: Any) -> Any:
         with self.task.specification_copy():
-            return run(self, *args, **kwargs)
+            result = run(self, *args, **kwargs)
+        if isinstance(result, paynt.result.Result):
+            result.specification = [str(prop) for prop in self.task.specification.all_properties()]
+        return result
 
     return cast(Run, wrapped)

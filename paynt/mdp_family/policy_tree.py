@@ -10,6 +10,7 @@ import paynt.synthesizer.search_node
 import paynt.parameter_space.parameter_space
 import paynt.mdp_family._utils
 import paynt.utils.error_handling
+import paynt.utils.export
 from paynt.specification.property import Property
 import paynt.utils.timer
 
@@ -296,6 +297,18 @@ class PolicyTreeNode(paynt.synthesizer.search_node.SearchNode):
         self.suboptions = suboptions
         self.child_nodes = child_nodes
 
+    def to_json(self) -> dict[str, Any]:
+        """See PolicyTree.to_json."""
+        if self.is_leaf:
+            leaf: dict[str, Any] = {"policy": f"p{self.policy_index}" if self.sat else None}
+            return {**leaf, "undecided": True} if self.undecided else leaf
+        assert self.splitter is not None
+        branches = [
+            {"values": self.parameter_space.option_values(self.splitter, options), "node": child.to_json()}
+            for options, child in zip(self.suboptions, self.child_nodes, strict=True)
+        ]
+        return {"parameter": self.parameter_space.parameter_name(self.splitter), "branches": branches}
+
     @property
     def node_id(self) -> str:
         return str(self.parameter_space).replace(" ", "").replace(":", "=")
@@ -490,6 +503,11 @@ class PolicyTree:
         logger.debug(f"postprocessing took {time} s")
         return time
 
+    def to_json(self) -> dict[str, Any]:
+        """The tree as nested dictionaries: a node has a "parameter" and its "branches", each for some of its "values", a leaf the name of the "policy" for its
+        environments (see extract_policies), or None if they have no policy, unless they are "undecided"."""
+        return self.root.to_json()
+
     def extract_policies(self, colored_mdp: paynt.colored_mdp.ColoredMdp) -> dict[str, list[tuple[dict[str, Any], str]]]:
         policies = {}
         for policy_index, policy in enumerate(self.policies):
@@ -497,10 +515,8 @@ class PolicyTree:
             policies[f"p{policy_index}"] = paynt.mdp_family._utils.policy_to_state_valuation_actions(colored_mdp, policy)
         return policies
 
-    def extract_policy_tree(self, colored_mdp: paynt.colored_mdp.ColoredMdp) -> graphviz.Digraph:
-        logging.getLogger("graphviz").setLevel(logging.WARNING)
-        logging.getLogger("graphviz.sources").setLevel(logging.ERROR)
-        graphviz_tree = graphviz.Digraph(comment="policy_tree")
+    def to_graphviz(self) -> graphviz.Digraph:
+        graphviz_tree = paynt.utils.export.new_picture("policy tree")
         self.root.add_nodes_to_graphviz_tree(graphviz_tree)
         self.root.add_edges_to_graphviz_tree(graphviz_tree)
         return graphviz_tree

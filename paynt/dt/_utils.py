@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 import json
+import textwrap
 
+import graphviz
 import stormpy
 import payntbind
 
@@ -15,9 +17,11 @@ import paynt.colored_mdp
 import paynt.dt.decision_tree
 import paynt.model.model
 import paynt.parameter_space.parameter_space
+import paynt.pomdp._utils
 import paynt.pomdp.fsc
 import paynt.task
 import paynt.utils.error_handling
+import paynt.utils.export
 
 import logging
 
@@ -125,6 +129,7 @@ class PomdpTreeInfo:
     # the labels of the actions of each observation
     observation_actions: list[list[str]]
     observation_labels: list[str]
+    observation_valuations: list[dict[str, Any]] | None
 
 
 def _observation_actions(pomdp: Any) -> list[list[str]]:
@@ -154,6 +159,7 @@ def pomdp_tree_model(pomdp: Any, memory_size: int) -> tuple[Any, tuple[list[str]
             label_decision={action: (action, 0) for actions in observation_actions for action in actions},
             observation_actions=observation_actions,
             observation_labels=[pomdp.observation_valuations.to_string(observation) for observation in range(pomdp.nr_observations)],
+            observation_valuations=paynt.pomdp._utils.observation_valuations(pomdp),
         )
         # a sub-MDP (Storm's submodel builder) cannot be built from a POMDP
         return paynt.model.model.SubmodelBuilder.pomdp_to_mdp(pomdp), get_observation_valuations(pomdp), info
@@ -195,6 +201,7 @@ def pomdp_tree_model(pomdp: Any, memory_size: int) -> tuple[Any, tuple[list[str]
         label_decision=label_decision,
         observation_actions=_observation_actions(pomdp),
         observation_labels=[pomdp.observation_valuations.to_string(observation) for observation in range(pomdp.nr_observations)],
+        observation_valuations=paynt.pomdp._utils.observation_valuations(pomdp),
     )
     return stormpy.models.SparseMdp(components), (names + [memory], valuations), info
 
@@ -245,8 +252,8 @@ def split_memory_first(
     split_memory_first(node.child_false, parameter_space, memory, middle + 1, high, largest, levels - 1)
 
 
-def memory_node_subtrees(tree: paynt.dt.decision_tree.DecisionTree, memory: int, memory_size: int) -> list[paynt.dt.decision_tree.DecisionTreeNode]:
-    """The subtree that decides each memory node, in a tree whose top levels split the memory variable (variable memory)."""
+def memory_node_trees(tree: paynt.dt.decision_tree.DecisionTree, memory: int, memory_size: int) -> list[paynt.dt.decision_tree.DecisionTree]:
+    """The tree of each memory node, in a tree whose top levels split the memory variable (variable memory)."""
     subtrees = []
     for value in range(memory_size):
         node = tree.root
@@ -255,8 +262,47 @@ def memory_node_subtrees(tree: paynt.dt.decision_tree.DecisionTree, memory: int,
             child = node.child_true if value <= tree.variables[memory].domain[node.variable_bound] else node.child_false
             assert child is not None
             node = child
-        subtrees.append(node)
+        subtrees.append(tree.subtree(node))
     return subtrees
+
+
+def memory_node_trees_to_string(trees: list[paynt.dt.decision_tree.DecisionTree]) -> str:
+    return "".join(f"memory node {node}:\n" + textwrap.indent(tree.to_string(), "  ") for node, tree in enumerate(trees))
+
+
+def memory_node_trees_to_graphviz(trees: list[paynt.dt.decision_tree.DecisionTree]) -> graphviz.Digraph:
+    """The FSC whose memory nodes decide by the trees: a box for each node with its tree, and an arrow from each leaf to the next node."""
+    picture = paynt.utils.export.new_picture("finite-state controller with decision trees")
+    # an arrow to another tree ends at its box
+    picture.attr(compound="true")
+    outputs = []
+    identifier = 0
+    for tree in trees:
+        output = tree.copy()
+        output.normalize_boolean_variable_nodes_for_output()
+        identifier = output.root.assign_identifiers(identifier) + 1
+        outputs.append(output)
+    picture.node("start", shape="point")
+    picture.edge("start", outputs[0].root.graphviz_id, lhead="cluster_0")
+    for node, output in enumerate(outputs):
+        with picture.subgraph(name=f"cluster_{node}") as box:
+            box.attr(label=f"node {node}", style="rounded")
+            output.root.to_graphviz(box, output.variables, output.action_labels)
+            for leaf in output.collect_terminals():
+                assert leaf.action is not None and output.decisions is not None
+                label = output.action_labels[leaf.action]
+                action, _next_node = output.decisions.get(label, (label, None))
+                box.node(leaf.graphviz_id, label=action)
+    for node, output in enumerate(outputs):
+        for leaf in output.collect_terminals():
+            assert leaf.action is not None and output.decisions is not None
+            decision = output.decisions.get(output.action_labels[leaf.action])
+            # the don't-care action moves to any node
+            next_nodes = range(len(outputs)) if decision is None else [decision[1]]
+            for next_node in next_nodes:
+                box = {} if next_node == node else {"lhead": f"cluster_{next_node}"}
+                picture.edge(leaf.graphviz_id, outputs[next_node].root.graphviz_id, style="dashed", constraint="false", **box)
+    return picture
 
 
 def tree_to_fsc(tree: paynt.dt.decision_tree.DecisionTree, info: PomdpTreeInfo, dt_info: DtInfo) -> paynt.pomdp.fsc.FscFactored:
@@ -285,6 +331,7 @@ def tree_to_fsc(tree: paynt.dt.decision_tree.DecisionTree, info: PomdpTreeInfo, 
     fsc = paynt.pomdp.fsc.FscFactored(info.memory_size, len(observation_to_actions), is_deterministic=not randomized)
     fsc.action_labels = action_labels
     fsc.observation_labels = info.observation_labels
+    fsc.observation_valuations = info.observation_valuations
     for node in range(info.memory_size):
         for observation, actions in enumerate(observation_to_actions):
             # the tree decides no state of this observation (one action, or absorbing): its first action

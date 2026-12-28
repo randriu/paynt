@@ -1,0 +1,40 @@
+// A drone delivers a parcel, either straight across a lake or through a valley. The lake is the short way, but the wind may hold the drone back there.
+// The valley is long and sheltered, and has a charging station.
+// The battery, the parcel and the wind differ from flight to flight: the holes describe the conditions, not the drone's decisions.
+mdp
+
+hole int BATTERY in {6,9,12};
+// a parcel of weight w costs an extra unit of energy with probability w/10, on every move
+hole int WEIGHT in {0,2,4};
+// the wind holds the drone back over the lake with probability WIND/10
+hole int WIND in {0,2,4,6};
+
+const int LAKE = 4;
+const int VALLEY = 9;
+const int STATION = 4;
+
+formula heavy = WEIGHT/10;
+formula held = WIND*0.1;
+formula flying = route>0 & left>0 & battery>0;
+
+module drone
+    // 0: at the depot, 1: over the lake, 2: in the valley
+    route : [0..2] init 0;
+    // moves left to the customer
+    left : [0..VALLEY] init VALLEY;
+    battery : [0..12] init 12;
+
+    [lake]   route=0 -> (route'=1) & (left'=LAKE) & (battery'=BATTERY);
+    [valley] route=0 -> (route'=2) & (left'=VALLEY) & (battery'=BATTERY);
+
+    // slowly: one unit of energy; the wind may win
+    [slow] flying & route=1 -> (1-held)*(1-heavy) : (left'=left-1) & (battery'=battery-1) + (1-held)*heavy : (left'=left-1) & (battery'=max(battery-2,0))
+                             + held*(1-heavy) : (battery'=battery-1) + held*heavy : (battery'=max(battery-2,0));
+    [slow] flying & route=2 -> 1-heavy : (left'=left-1) & (battery'=battery-1) + heavy : (left'=left-1) & (battery'=max(battery-2,0));
+    // at full power: two units, and the wind has no chance
+    [fast] flying & battery>1 -> 1-heavy : (left'=left-1) & (battery'=battery-2) + heavy : (left'=left-1) & (battery'=max(battery-3,0));
+    [charge] flying & route=2 & left=VALLEY-STATION -> (battery'=BATTERY);
+    [] route>0 & !flying -> true;
+endmodule
+
+label "delivered" = route>0 & left=0;

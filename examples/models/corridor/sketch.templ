@@ -1,0 +1,18 @@
+// An agent walks through a corridor of 6 cells. The slow way costs 2 time units and mostly works, the fast way costs 1 and may throw it back to the start.
+mdp
+
+const int N = 6;
+
+module corridor
+    x : [0..N] init 0;
+    [slow] x<N -> 0.9 : (x'=x+1) + 0.1 : true;
+    [fast] x<N -> 0.5 : (x'=min(x+2,N)) + 0.2 : true + 0.3 : (x'=0);
+    [done] x=N -> true;
+endmodule
+
+rewards "time"
+    [slow] true : 2;
+    [fast] true : 1;
+endrewards
+
+label "goal" = x=N;

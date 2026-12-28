@@ -58,7 +58,7 @@ class ColoredMdp:
         # discriminator used by dispatch code to pick the right feature package without an isinstance check
         self.feature_kind = feature_kind
         # feature-specific companion data (e.g. paynt.pomdp._utils.PomdpInfo), attached by the factory;
-        # None for "generic" and for features with no extra state (e.g. "decpomdp")
+        # None for "generic", except paynt.mdp_family.robust.RobustPolicyInfo, and for features with no extra state (e.g. "decpomdp")
         self.feature_info: Any = None
         # the universally quantified parameters: a design fixes the others and must work for every value of these (the environment of a family of MDPs, the
         # opponent of a game), see paynt.synthesizer.forall

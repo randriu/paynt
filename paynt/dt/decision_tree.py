@@ -6,6 +6,7 @@ from typing import Any
 import graphviz
 
 import paynt.parameter_space.parameter_space
+import paynt.utils.export
 
 import logging
 
@@ -263,6 +264,28 @@ class DecisionTreeNode:
         s += self.child_false.to_string(variables, action_labels, indent_level + 1)
         return s
 
+    def to_json(self, variables: list[DtVariable], action_labels: list[str], decisions: dict[str, tuple[str, int]] | None) -> dict[str, Any]:
+        """See DecisionTree.to_json."""
+        if self.is_terminal:
+            assert self.action is not None
+            label = action_labels[self.action]
+            if decisions is None:
+                return {"action": label}
+            # the don't-care action, which is in no decision, picks both at random
+            action, next_node = decisions.get(label, (label, None))
+            return {"action": action, "next_node": next_node}
+        assert self.variable is not None and self.variable_bound is not None
+        assert self.child_true is not None and self.child_false is not None
+        variable = variables[self.variable]
+        test: dict[str, Any] = {"variable": variable.name}
+        if not variable.is_bool_var:
+            test["at_most"] = variable.domain[self.variable_bound]
+        return {
+            **test,
+            "then": self.child_true.to_json(variables, action_labels, decisions),
+            "else": self.child_false.to_json(variables, action_labels, decisions),
+        }
+
     @property
     def graphviz_id(self) -> str:
         return str(self.identifier)
@@ -334,6 +357,8 @@ class DecisionTree:
     def __init__(self, action_labels: list[str], variables: list[DtVariable]):
         self.action_labels = action_labels
         self.variables = variables
+        # in a tree over a POMDP with memory: the action and the next memory node that each action label stands for
+        self.decisions: dict[str, tuple[str, int]] | None = None
         self.reset()
 
     def reset(self) -> None:
@@ -344,8 +369,13 @@ class DecisionTree:
         self.root.action = self.action_labels.index("__random__")
 
     def copy(self) -> DecisionTree:
+        return self.subtree(self.root)
+
+    def subtree(self, node: DecisionTreeNode) -> DecisionTree:
+        """A copy of the tree under the node."""
         new_tree = DecisionTree(self.action_labels, self.variables)
-        new_tree.root = self.root.copy(None)
+        new_tree.decisions = self.decisions
+        new_tree.root = node.copy(None)
         return new_tree
 
     def set_depth(self, depth: int) -> None:
@@ -453,6 +483,13 @@ class DecisionTree:
         output_tree.normalize_boolean_variable_nodes_for_output()
         return output_tree.root.to_string(output_tree.variables, output_tree.action_labels)
 
+    def to_json(self) -> dict[str, Any]:
+        """The tree as nested dictionaries: a node tests a variable ("variable" with "at_most", or a boolean alone) and goes on to "then" or "else", a leaf has
+        an "action", and with memory a "next_node"."""
+        output_tree = self.copy()
+        output_tree.normalize_boolean_variable_nodes_for_output()
+        return output_tree.root.to_json(output_tree.variables, output_tree.action_labels, output_tree.decisions)
+
     def to_prism(self, indent_size: int = 2) -> str:
         output_tree = self.copy()
         output_tree.normalize_boolean_variable_nodes_for_output()
@@ -478,9 +515,7 @@ class DecisionTree:
             highlight_nodes = []
         output_tree = self.copy()
         output_tree.normalize_boolean_variable_nodes_for_output()
-        logging.getLogger("graphviz").setLevel(logging.WARNING)
-        logging.getLogger("graphviz.sources").setLevel(logging.ERROR)
-        graphviz_tree = graphviz.Digraph(comment="decision tree")
+        graphviz_tree = paynt.utils.export.new_picture("decision tree")
         output_tree.root.to_graphviz(graphviz_tree, output_tree.variables, output_tree.action_labels, highlight_nodes)
         return graphviz_tree
 

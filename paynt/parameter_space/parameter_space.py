@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
+from typing import Any
 
 import payntbind.synthesis
 
@@ -11,6 +12,20 @@ import itertools
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+def _value_of_label(label: Any) -> Any:
+    """The value that an option label stands for: a sketch has its numbers and booleans as text."""
+    if label in ("true", "false"):
+        return label == "true"
+    for number in (int, float):
+        try:
+            value = number(label)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(label, str) and math.isfinite(value):
+            return value
+    return label
 
 
 class ParameterSpace:
@@ -84,6 +99,26 @@ class ParameterSpace:
             parameter_str = self.parameter_options_to_string(parameter, options)
             parameter_strings.append(parameter_str)
         return ", ".join(parameter_strings)
+
+    def option_values(self, parameter: int, options: list[int]) -> list[Any]:
+        """The values that the options stand for: numbers and booleans where the labels are such."""
+        return [_value_of_label(self.parameter_to_option_labels[parameter][option]) for option in options]
+
+    def to_dict(self) -> dict[str, Any]:
+        """The value of each parameter by its name, or the list of its values if several are left.
+
+        Of parameters with the same name, the second gets the name "name#2", and so on.
+        """
+        values: dict[str, Any] = {}
+        for parameter in range(self.num_parameters):
+            name = unique = self.parameter_name(parameter)
+            count = 1
+            while unique in values:
+                count += 1
+                unique = f"{name}#{count}"
+            options = self.option_values(parameter, self.parameter_options(parameter))
+            values[unique] = options[0] if len(options) == 1 else options
+        return values
 
     def copy(self) -> ParameterSpace:
         return ParameterSpace(self)

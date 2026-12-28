@@ -1,6 +1,7 @@
 import pytest
 import stormpy
 
+import paynt.api
 import paynt.dt
 import paynt.dt.decision_tree
 import paynt.dt.dtnest
@@ -81,6 +82,24 @@ def test_a_pomdp_is_refused():
     build_task = paynt.dt.dtnest.DtNestTask()
     with pytest.raises(paynt.utils.error_handling.UnsupportedError, match="dtnest does not support POMDPs"):
         paynt.dt.dtnest.synthesize(factory, task, build_task)
+
+
+def test_an_infinite_optimum_is_refused(tmp_path):
+    """Waiting for ever collects an infinite reward."""
+    path = tmp_path / "wait.prism"
+    path.write_text("""mdp
+module m
+    s : [0..2] init 0;
+    [wait] s<2 -> true;
+    [go] s<2 -> (s'=s+1);
+    [stay] s=2 -> true;
+endmodule
+rewards "steps" s<2 : 1; endrewards
+label "end" = s=2;
+""")
+    problem = paynt.api.from_model(paynt.api.build_model(str(path)), 'R{"steps"}max=? [F "end"]')
+    with pytest.raises(paynt.utils.error_handling.UnsupportedError, match="infinite"):
+        paynt.api.synthesize(problem, dtnest=True)
 
 
 def _node(identifier, old_identifier):

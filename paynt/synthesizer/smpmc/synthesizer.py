@@ -227,13 +227,7 @@ class SynthesizerSMPMC(paynt.synthesizer.synthesizer.Synthesizer):
         self.robust_verified = None
         result = super().run(optimum_threshold)
         return paynt.synthesizer.smpmc.result.SmpmcResult(
-            success=result.success,
-            value=result.value,
-            assignment=result.assignment,
-            selected_choices=result.selected_choices,
-            undecided=result.undecided,
-            stopped_by=result.stopped_by,
-            optimum_bounds=result.optimum_bounds,
+            **vars(result),
             robust_assignment=self.robust_assignment,
             robust_verified=self.robust_verified,
         )

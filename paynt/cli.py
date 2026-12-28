@@ -184,7 +184,13 @@ def setup_logger(log_path: str | None = None) -> list[logging.Handler]:
 @add_options(paynt.dt.dtnest._cli.options)
 @add_options(paynt.synthesizer.smpmc._cli.options)
 @click.option("--export", type=click.Choice(["jani", "drn", "pomdp"]), panel="Output", help="export the model to specified format and abort")
-@click.option("--export-synthesis", type=click.Path(), default=None, panel="Output", help="base filename to output synthesis result")
+@click.option(
+    "--export-synthesis",
+    type=click.Path(),
+    default=None,
+    panel="Output",
+    help="write the result to PATH.json, and a picture of a controller or a tree to PATH.dot and PATH.png",
+)
 @click.option("--profiling", is_flag=True, default=False, panel="Output", help="run profiling")
 @click.option(
     "--version", is_flag=True, default=False, is_eager=True, expose_value=False, callback=print_version, panel="Output", help="print PAYNT version and exit"
@@ -263,7 +269,8 @@ def paynt_run(
     # SynthesisTask and whichever feature-specific task ends up being constructed pick out only the keys
     # they recognize (see paynt.task.SynthesisTask.from_specification and e.g. paynt.dt.task.DtTask).
     task_kwargs: dict[str, Any] = {
-        "export_synthesis_filename_base": export_synthesis,
+        # SAYNT, whose run has no Result, writes its FSC itself
+        "export_synthesis_filename_base": export_synthesis if storm_pomdp else None,
         "disable_expected_visits": disable_expected_visits,
         "memory_size": fsc_memory_size,
         "posterior_aware": posterior_aware,
@@ -322,8 +329,10 @@ def paynt_run(
         synthesizer = paynt.api.get_synthesizer(colored_mdp_factory, task, engine, fsc_synthesis, storm_control, dtnest, policy_tree)
         # SAYNT does not stop at a first SIGINT, so it gets the usual one, which aborts at once
         with paynt.utils.timer.Interrupt.catching() if storm_control is None else contextlib.nullcontext():
-            synthesizer.run(optimum_threshold)
+            result = synthesizer.run(optimum_threshold)
             interrupted = paynt.utils.timer.Interrupt.requested
+        if export_synthesis is not None and not storm_pomdp:
+            result.export(export_synthesis)
 
     if profiling:
         assert profiler is not None
