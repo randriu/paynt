@@ -83,10 +83,11 @@ plt.show()
 
 How to read it:
 
-- **Program 2** is for the lightest parcel. It flies through the valley, mostly at full power, and charges only when the battery is low. It works with every
-  battery and in every wind, as the valley is sheltered.
-- **Program 0** is for a heavier parcel and a good battery. It also takes the valley, but it saves energy and charges early.
-- **Program 1** is for a heavier parcel and the small battery. The valley is too far then, so it crosses the lake, which only works in calm weather.
+- **Program 2** is for the two larger batteries, with every parcel and in every wind. It flies through the valley, which is sheltered, mostly at full power, and
+  charges on the way.
+- **Program 1** is for the small battery and the lightest parcel. It also takes the valley, but it saves energy, and reaches the charging station with the last
+  unit of its battery.
+- **Program 0** is for the small battery and a heavier parcel. The valley is too far then, so it crosses the lake, which only works in calm weather.
 - For the last 6 conditions, a small battery, a heavier parcel and wind, there is no program at all. This is a proof, not a failed search.
 
 Every program is guaranteed to deliver with probability at least 0.9 in all the conditions of its leaves.
