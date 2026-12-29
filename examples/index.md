@@ -22,7 +22,7 @@ This looks for the best decision tree of depth 2 for a small maze, and saves it 
 ```python
 import paynt
 
-problem = paynt.load("models/tests/dt-maze", tree_depth=2)
+problem = paynt.load("examples/models/maze", tree_depth=2)
 result = paynt.synthesize(problem, timeout=60)
 print(result.value)
 print(result.tree.to_string())
@@ -31,7 +31,7 @@ result.export("maze")
 
 The same on the command line:
 
-    paynt models/tests/dt-maze --tree-depth 2 --export-synthesis maze
+    paynt examples/models/maze --tree-depth 2 --export-synthesis maze
 
 The pages on the left are notebooks. **Basics** shows one feature at a time, and **Use cases** solves four concrete problems. Start with
 [Synthesize from a sketch](basics/01-synthesize-from-a-sketch.md).

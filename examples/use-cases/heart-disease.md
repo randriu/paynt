@@ -18,7 +18,7 @@ This is a POMDP, and its solution is a finite-state controller (FSC): a few memo
 [Azeem et al.](https://arxiv.org/abs/2411.13365) make such controllers readable: they take a finished FSC and *learn* a decision tree for each of its tables.
 PAYNT *searches* for the trees directly. You choose how large they may be, and PAYNT finds the best controller of that size.
 
-The model is a shorter version of theirs, see [sketch.templ](../models/heart-disease/sketch.templ).
+The model is a shorter version of theirs, see [heart-disease.prism](../models/heart-disease/heart-disease.prism).
 
 ```{code-cell} python3
 import paynt

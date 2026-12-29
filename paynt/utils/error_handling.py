@@ -10,6 +10,7 @@ import contextlib
 import itertools
 import json
 import math
+import os
 import re
 from collections.abc import Generator, Sequence
 from typing import TYPE_CHECKING, Any
@@ -43,6 +44,22 @@ class InvalidInputError(PayntError, ValueError):
 
 class UnsupportedError(PayntError, NotImplementedError):
     """Input that PAYNT does not support yet: a property or an option that an engine or a feature does not handle."""
+
+
+def require_one_model(folder: str, models: list[str], extensions: tuple[str, ...]) -> None:
+    """:param models: the files of the folder with one of the extensions"""
+    if not models:
+        raise InvalidInputError(f"the folder {folder} has no model file ({', '.join(extensions)})")
+    if len(models) > 1:
+        raise InvalidInputError(f"the folder {folder} has several models, give the name of one: {', '.join(models)}")
+
+
+def require_properties_file(path: str | None) -> None:
+    if path is not None and os.path.isfile(path):
+        return
+    folder = os.path.dirname(path or "") or "."
+    others = sorted(name for name in os.listdir(folder) if name.endswith(".props")) if os.path.isdir(folder) else []
+    raise InvalidInputError(f"the properties file {path} does not exist" + (f", give the name of one: {', '.join(others)}" if others else ""))
 
 
 class StateWithoutChoice(RuntimeError):

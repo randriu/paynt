@@ -15,7 +15,7 @@ You are away for two weeks, and a neighbour waters one plant a day. The cactus d
 What should the neighbour do so that all four plants survive?
 
 This is an MDP, and Storm computes the optimal policy at once. But that policy is a table with thousands of rows, and the neighbour wants a short note. A decision
-tree is such a note, if it is small. This notebook compares three ways to get one, on the model in [sketch.templ](../models/plants/sketch.templ).
+tree is such a note, if it is small. This notebook compares three ways to get one, on the model in [plants.prism](../models/plants/plants.prism).
 
 ```{code-cell} python3
 import paynt

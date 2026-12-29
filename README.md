@@ -72,9 +72,9 @@ PAYNT can be executed using the command in the following form:
 ```shell
 python3 -m paynt PROJECT [OPTIONS]
 ```
-where ``PROJECT`` is the path to the benchmark folder and the most important options are:
-- ``--sketch SKETCH``: the file in the ``PROJECT`` folder containing the template description or a POMDP program [default: ``sketch.templ``]
-- ``--props PROPS``: the file in the ``PROJECT`` folder containing synthesis specification [default: ``sketch.props``]
+where ``PROJECT`` is the path to the benchmark folder, or to the model file in it, and the most important options are:
+- ``--sketch SKETCH``: the file in the ``PROJECT`` folder containing the sketch or a model without holes [default: ``sketch.templ``, or else the only model in the folder (``.templ``, ``.prism``, ``.nm``, ``.pm``, ``.jani``, ``.drn``, ``.umb``, ``.pomdp`` or ``.dpomdp``)]
+- ``--props PROPS``: the file in the ``PROJECT`` folder containing synthesis specification [default: ``sketch.props``, or else the one named like the model, or else the only ``.props`` file]
 - ``--prop PROP``: the specification itself instead of a file, several properties separated by ``;``, e.g. ``--prop 'P>=0.9 [F "goal"]; Rmin=? [F "goal"]'``
 - ``--engine [onebyone|ar|cegis|hybrid|smpmc]``: the engine that searches the colored MDPs, also inside FSC, decision-tree and robust synthesis (``--method`` is its old name) [default: ``ar``]
 - ``--timeout INTEGER``: stops the synthesis after this many seconds
@@ -143,7 +143,7 @@ python3 -m paynt models/archive/cav23-saynt/rocks-12 --fsc-synthesis --storm-pom
 ```python
 import paynt
 
-problem = paynt.load("models/tests/dt-maze", tree_depth=2)
+problem = paynt.load("examples/models/maze", tree_depth=2)
 result = paynt.synthesize(problem, timeout=60)
 print(result.value)
 print(result.tree.to_string())
@@ -171,13 +171,13 @@ paynt() {
 For instance, here is a simple PAYNT call:
 
 ```shell
-python3 -m paynt models/archive/cav21-paynt/grid --props easy.props hybrid
+python3 -m paynt models/archive/cav21-paynt/grid --props easy.props --engine hybrid
 ```
 
 Now we will investigate the __Grid__ model discussed in [1].
 PAYNT inspects the content of this folder and locates the required files for the synthesis process: the sketch and the specification list.
-In the example above, the sketch file is `models/archive/cav21-paynt/grid/sketch.templ` (in this case, `--sketch` option could have been omitted), the specification file is `models/archive/cav21-paynt/grid/easy.props` and the sketch does not have undefined constants, only holes.
-Finally, the last argument specifies the selected synthesis method: `hybrid`.
+In the example above, the sketch file is `models/archive/cav21-paynt/grid/sketch.templ` (PAYNT finds it by its name, so the `--sketch` option is not needed), the specification file is `models/archive/cav21-paynt/grid/easy.props` and the sketch does not have undefined constants, only holes.
+Finally, the `--engine` option selects the search engine: `hybrid`.
 
 ## Getting started with PAYNT 
 

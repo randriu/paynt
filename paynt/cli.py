@@ -9,6 +9,7 @@ from . import version
 import paynt.api
 import paynt.utils.timer
 import paynt.utils.version_check
+import paynt.parser.project
 import paynt.parser.sketch
 import paynt.specification.property
 import paynt.utils.conditional
@@ -81,8 +82,18 @@ def setup_logger(log_path: str | None = None) -> list[logging.Handler]:
 
 @click.command()
 @click.argument("project", type=click.Path(exists=True))
-@click.option("--sketch", default="sketch.templ", show_default=True, panel="Model & specification loading", help="name of the sketch file in the project")
-@click.option("--props", default="sketch.props", show_default=True, panel="Model & specification loading", help="name of the properties file in the project")
+@click.option(
+    "--sketch",
+    show_default="sketch.templ, or else the only model",
+    panel="Model & specification loading",
+    help="name of the sketch file in the project, or of a model without holes",
+)
+@click.option(
+    "--props",
+    show_default="sketch.props, or else the one named like the model, or else the only one",
+    panel="Model & specification loading",
+    help="name of the properties file in the project",
+)
 @click.option("--prop", panel="Model & specification loading", help="the properties themselves, instead of a properties file; several separated by ';'")
 @click.option(
     "--constraint-bound",
@@ -197,8 +208,8 @@ def setup_logger(log_path: str | None = None) -> list[logging.Handler]:
 )
 def paynt_run(
     project: str,
-    sketch: str,
-    props: str,
+    sketch: str | None,
+    props: str | None,
     prop: str | None,
     relative_error: float,
     optimum_threshold: float | None,
@@ -249,7 +260,7 @@ def paynt_run(
     profiling: bool,
 ) -> None:
 
-    if prop is not None and get_current_context().get_parameter_source("props") is not ParameterSource.DEFAULT:
+    if prop is not None and props is not None:
         raise click.UsageError("--prop and --props both give the properties, use one of them")
     if fsc_with_trees and tree_depth is None:
         raise click.UsageError("--fsc-with-trees needs --tree-depth, the depth of the tree of each memory node")
@@ -283,7 +294,7 @@ def paynt_run(
         "error_threshold": dtnest_error_threshold,
         "constraint_name": constraint,
         "costs_threshold": costs_threshold,
-        "costs_file_path": os.path.join(project, "sketch.costs"),
+        "costs_file_path": os.path.join(project if os.path.isdir(project) else os.path.dirname(project), "sketch.costs"),
         "forall_pattern": forall,
         "verify_robust": smpmc_verify_robust,
         "conditional_parameters": conditional_parameters,
@@ -307,9 +318,8 @@ def paynt_run(
         storm_control = paynt.pomdp.saynt.StormPOMDPControl()
         storm_control.set_options(storm_options, get_storm_result, iterative_storm, use_storm_cutoffs, unfold_strategy_storm, prune_storm)
 
-    sketch_path = os.path.join(project, sketch)
-    properties_path = os.path.join(project, props)
     with errors_of_the_input():
+        sketch_path, properties_path = paynt.parser.project.find_files(project, sketch, props)
         colored_mdp_factory, task = paynt.parser.sketch.Sketch.load_sketch(
             sketch_path,
             properties_path,

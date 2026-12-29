@@ -3,7 +3,7 @@ api - "User-friendly" API for PAYNT.
 
 This module exposes high-level functions for programmatic use of PAYNT, also as paynt.load, paynt.synthesize, ...: see examples/ for how to use them.
 
-    problem = paynt.load("models/tests/dt-maze", tree_depth=2)  # or paynt.from_model, paynt.from_coloring
+    problem = paynt.load("examples/models/maze", tree_depth=2)  # or paynt.from_model, paynt.from_coloring
     result = paynt.synthesize(problem, timeout=60)
     result.export("maze")
 
@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import contextlib
 import inspect
-import os
 import threading
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -93,21 +92,21 @@ def _problem(load: Any, options: dict[str, Any]) -> Problem:
     return problem
 
 
-def load(path: str, properties: str | None = None, props: str = "sketch.props", exact: bool = False, **options: Any) -> Problem:
+def load(path: str, properties: str | None = None, props: str | None = None, exact: bool = False, **options: Any) -> Problem:
     """Load a problem from files.
 
-    :param path: a sketch (a file in any format that the command line reads), or its folder, which has it as sketch.templ
+    :param path: a sketch or a model without holes (PRISM, JANI, DRN, UMB or Cassandra), or its folder, if it is called sketch.templ or is the only model there
     :param properties: the properties as text, separated by ";" or new lines, instead of the file props
-    :param props: the properties file in the folder of the sketch
+    :param props: the properties file in the folder of the model; by default sketch.props, or the one named like the model, or the only one
     :param exact: check the models in exact arithmetic
     :param options: settings of the problem, by the names of the fields of its task, for example tree_depth and fsc_with_trees (paynt.dt.task.DtTask),
         memory_size (paynt.pomdp.task.PomdpTask) or forall_pattern (paynt.task.SynthesisTask); and of the model checking, for example sound and precision (see
         paynt.parser.sketch.Sketch.load_sketch)
     """
+    import paynt.parser.project
     import paynt.parser.sketch
 
-    sketch_path = os.path.join(path, "sketch.templ") if os.path.isdir(path) else path
-    properties_path = os.path.join(os.path.dirname(sketch_path), props)
+    sketch_path, properties_path = paynt.parser.project.find_files(path, props=props)
 
     def load_sketch(**settings: Any) -> Any:
         return paynt.parser.sketch.Sketch.load_sketch(sketch_path, properties_path, use_exact=exact, properties=properties, **settings)

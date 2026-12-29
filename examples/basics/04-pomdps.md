@@ -14,7 +14,7 @@ kernelspec:
 In a POMDP, the agent does not see the state, only an observation. Its policy is a finite-state controller (FSC): it has a few memory nodes, and for every node and
 observation it chooses an action and the next node.
 
-In this small game ([sketch.templ](../models/signal/sketch.templ)), a light flashes red or green. When it is off again, the agent has to name the color.
+In this small game ([signal.prism](../models/signal/signal.prism)), a light flashes red or green. When it is off again, the agent has to name the color.
 
 ```{code-cell} python3
 import paynt

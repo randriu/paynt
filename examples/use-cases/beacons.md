@@ -17,7 +17,7 @@ away. How many beacons does it need, where should they be, and what should the r
 The usual order is to fix the sensors first, which gives a POMDP, and then look for a policy. Here both are searched for at the same time, similar to
 [Chatterjee et al.](https://arxiv.org/abs/1710.00675) and [Konsta et al.](https://arxiv.org/abs/2405.10768), who choose what the agent can observe.
 
-The start is an ordinary MDP: the robot in the room, without any sensors ([sketch.templ](../models/grid/sketch.templ)).
+The start is an ordinary MDP: the robot in the room, without any sensors ([grid.prism](../models/grid/grid.prism)).
 
 ```{code-cell} python3
 import itertools
@@ -28,7 +28,7 @@ import z3
 SIZE, RANGE = 5, 1
 ACTIONS = ["up", "down", "right", "left"]
 
-mdp = paynt.build_model("../models/grid/sketch.templ")
+mdp = paynt.build_model("../models/grid/grid.prism")
 print(mdp.nr_states, "states,", mdp.nr_choices, "choices")
 ```
 
