@@ -16,13 +16,19 @@ observation it chooses an action and the next node.
 
 In this small game ([sketch.templ](../models/signal/sketch.templ)), a light flashes red or green. When it is off again, the agent has to name the color.
 
-## A fixed number of memory nodes
-
 ```{code-cell} python3
 import paynt
 
 SIGNAL = "../models/signal"
 
+paynt.load(SIGNAL).to_graphviz()
+```
+
+States of the same fill look the same to the agent. When it has to answer, in the blue states, it does not see which color it was.
+
+## A fixed number of memory nodes
+
+```{code-cell} python3
 for memory_size in [1, 2]:
     result = paynt.synthesize(paynt.load(SIGNAL, memory_size=memory_size))
     print(f"{memory_size} memory nodes: right with probability {result.value}")

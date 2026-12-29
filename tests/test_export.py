@@ -17,7 +17,8 @@ from tests.helpers.storm_bugs import observation_valuations
 
 
 @pytest.fixture(autouse=True)
-def global_timer():
+def global_timer(monkeypatch):
+    monkeypatch.setattr(paynt.utils.timer.GlobalTimer, "global_timer", None)
     paynt.utils.timer.GlobalTimer.start(60)
 
 

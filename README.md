@@ -254,7 +254,7 @@ In our case, PAYNT printed a hole assignment yielding optimal solution as well a
 
 ### Sketching language
 
-PAYNT takes as an input a sketch -- program description in `PRISM` language containing some undefined parameters (holes) with associated options from domains -- and a specification given as a list of temporal logic constraints (interpreted as a conjunction of these constrains) possibly including an optimal objective. Before explaining the sketching language, let us briefly present the key ideas of the `PRISM` language -- the full documentation of the language is available [in the PRISM manual](https://www.prismmodelchecker.org/manual/ThePRISMLanguage/Introduction).
+PAYNT takes as an input a sketch -- program description in `PRISM` or `JANI` language containing some undefined parameters (holes) with associated options from domains -- and a specification given as a list of temporal logic constraints (interpreted as a conjunction of these constrains) possibly including an optimal objective. Before explaining the sketching language, let us briefly present the key ideas of the `PRISM` language -- the full documentation of the language is available [in the PRISM manual](https://www.prismmodelchecker.org/manual/ThePRISMLanguage/Introduction).
 
 A `PRISM` program consists of one or more reactive modules that may interact with each other using synchronisation. A module has a set of (bounded) variables that span its state space. Possible transitions between states of a module are described by a set of guarded commands of the form:
 
@@ -266,130 +266,6 @@ If the `guard` evaluates to true, an update of the variables is chosen according
 
 Recall that the sketch is a `PRISM` program with holes and allows us to compactly describe a set of candidates program.
 The holes can appear in guards and updates. Replacing each hole with one of its options yields a complete program with the semantics given by a finite-state Markov chain. 
-
-We exemplify the usage of PAYNT by the following synthesis problem.
-
-<img src="./doc/figures/dpm.jpg" alt="The server for request processing">
-
-Consider a server for request processing depicted in Figure above.
-Requests are generated (externally) in random intervals and upon arrival stored in a request queue of capacity Q<sub>max</sub>. 
-When the queue is full, the request is lost.
-The server has three profiles -- *sleeping*, *idle* and *active* -- that differ in their power consumption.
-The requests are processed by the server only when it is in the active state.
-Switching from a low-energy state into the active state requires additional energy as well as an additional random latency before the request can be processed. We further assume that the power consumption of request processing depends on the current queue size. The operation time of the server finite but given by a random process.
-
-The goal of the synthesis process is to design power manager (PM) that controls the server. 
-The PM observes the current queue size and then sets the desired power profile. 
-We assume that the PM distinguishes between four queue occupancy levels determined by the threshold levels T<sub>1</sub>,T<sub>2</sub>, and T<sub>3</sub>. 
-In other words, the PM observes the queue occupancy of the intervals: [0, T<sub>1</sub>], [T<sub>1</sub>, T<sub>2</sub>] etc. 
-The values of these levels are unknown and thus are defined using four holes.
-For each occupancy level, the PM changes to the associated power profile P<sub>1</sub>, ..., P<sub>4</sub> in {0,1,2}, where numbers 0 through 2 encode the profiles *sleeping*, *idle* and *active}*, respectively. 
-The strategy which profile to used for the particular occupy is also unknown and thus defined using another four holes. 
-Finally, the queue capacity Q<sub>max</sub> is also unknown and thus the sketch includes in total 8 holes.
-In the sketch, the definition of the hole takes place outside of any module (typically in the beginning of the program) and must include its data type (int or double) as well as the domain:
-
-```
-// profiles desired at observation levels
-// 0 - sleep, 1 - idle, 2 - active
-hole int P1 in {0,1,2};
-hole int P2 in {0,1,2};
-hole int P3 in {0,1,2};
-hole int P4 in {0,1,2};
-
-// observation level thresholds
-hole double T1 in {0.0,0.1,0.2,0.3,0.4};
-hole double T2 in {0.5};
-hole double T3 in {0.6,0.7,0.8};
-
-// queue size
-hole int QMAX in {1,2,3,4,5,6,7,8,9,10};
-```
-
-The following sketch fragment describes the module for the described power manager. The modules implementing other components of the server are omitted here for brevity -- the entire sketch is available in [this file](models/archive/cav21-paynt/dpm-demo/sketch.templ).
-
-```
-module PM
-    pm  :  [0..2] init 0; // 0 - sleep, 1 - idle, 2 - active
-    [tick0] q <= T1*QMAX -> (pm'=P1);
-    [tick0] q > T1*QMAX & q <= T2*QMAX -> (pm'=P2);
-    [tick0] q > T2*QMAX & q <= T3*QMAX -> (pm'=P3);
-    [tick0] q > T3*QMAX -> (pm'=P4);
-endmodule
-```
-
-Note that the domains of the holes defined above ensure that T<sub>1</sub> < T<sub>2</sub> < T<sub>3</sub>, however PAYNT further supports restrictions --- additional constraints on parameter combinations. 
-The resulting sketch describes a *design space* of 10 x 5 x 4 x 3<sup>4</sup> = 16,200 different power managers where the average size of the underlying MC (of the complete system) is around 900 states. 
-
-### Specification of the required behaviour
-
-The goal is to find the concrete power manager, i.e., the instantiation of the holes, that minimizes power consumption while the expected number of lost requests during the operation time of the server is at most 1. 
-In general, a specification is formalized as a list of temporal logic formulae in the [`PRISM` syntax](https://www.prismmodelchecker.org/manual/PropertySpecification/Introduction).
-Here is a specification available within the benchmark directory [here](models/archive/cav21-paynt/dpm-demo/sketch.props):
-
-```
-R{"requests_lost"}<= 1 [ F "finished" ]
-R{"power"}min=? [ F "finished" ]
-```
-
-We can see that the speicification file can additionally contain at most one optimizing property.
-Furthermore, one can specify relative precision for satisfying such criterion (epsilon-optimality), e.g.
-
-```
-R{"power"}min{0.05}=? [ F "finished" ]
-```
-
-For the given sketch and specification, PAYNT effectively explores the design space and finds a hole assignment inducing a program that satisfies the specification, provided that such assignment exists.
-Otherwise, it reports that such design does not exist.
-If the specification also includes an optimizing criterion, PAYNT will find hole assignments that satisfies constraints in the specification __and__ has an optimal behaviour.
-
-### Interpretation of the synthesis results
-
-PAYNT produces the following output containing the hole assignment and the quality wrt. the specification of the corresponding program:
-
-```
-optimal: 9100.064246
-hole assignment: P1=1,P2=2,P3=2,P4=2,T1=0.0,T3=0.8,QMAX=5
-```
-
-The obtained optimal power manager has queue capacity 5 with thresholds (after rounding) at 0, 2 and 4.
-In addition, the power manager always maintains an active profile unless the request queue is empty, in which case the device is put into an idle state.
-This solution guarantees expected number of lost requests to be at most one and has the power consumption of 9,100 units. 
-To double-check that there are no controllers having expected power consumption less than 9100, we can modify the specification file `models/archive/cav21-paynt/dpm-demo/sketch.props` as follows:
-
-```
-R{"requests_lost"} <= 1 [ F "finished" ]
-R{"power"}<=9100 [ F "finished" ]
-```
-
-Running PAYNT again (with hybrid synthesis approach) will produce the following result
-
-```shell
-formula 1: R{"requests_lost"}<=1 [F "finished"]
-formula 2: R{"power"}<=9100 [F "finished"]
-
-method: Hybrid, synthesis time: 67.52 s
-number of holes: 7, family size: 12150
-super MDP size: 1502, average MDP size: 962, MPD checks: 116, iterations: 59
-average DTMC size: 237, DTMC checks: 14126, iterations: 7063
-
-feasible: no
-```
-from which we can see that PAYNT indeed proved non-existence of a better solution.
-
-We might further consider a more complex program sketch __Grid__ (discussed in [1]), where we synthesize controller for a robot in an unpredictable environment.
-
-```shell
-python3 -m paynt models/archive/cav21-paynt/grid --props easy.props --engine hybrid
-```
-
-This sketch describes a family of 65K members, where each member has, on average 1225 states.
-Even though this is a much larger family with much larger chains than in the sketch considered before, the pruning ability of the advanced hybrid approach allows PAYNT to handle this specification in a matter of seconds.
-Meanwhile, one-by-one enumeration
-
-```shell
-python3 -m paynt models/archive/cav21-paynt/grid --props easy.props --engine onebyone
-```
-might take up to 20 minutes.
 
 ## Testing PAYNT
 The test dependencies are an optional extra, they are not installed with PAYNT itself.

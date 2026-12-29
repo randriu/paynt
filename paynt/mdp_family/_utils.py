@@ -13,9 +13,9 @@ import stormpy
 import paynt.colored_mdp
 import paynt.parameter_space.parameter_space
 import paynt.model.model
+import paynt.model.valuations
 import paynt.specification.property
 
-import json
 
 import logging
 
@@ -117,6 +117,7 @@ def policy_to_state_valuation_actions(
     policy_actions, _ = policy
     mdp = colored_mdp.underlying_mdp
     state_valuation_to_action = []
+    variables = paynt.model.valuations.program_variables(mdp) if mdp.has_state_valuations() else None
     for state, action in enumerate(policy_actions):
         if action is None:
             continue
@@ -128,17 +129,11 @@ def policy_to_state_valuation_actions(
             continue
 
         # get state valuation; an MDP whose memory was unfolded has none
-        valuation_jani = json.loads(str(mdp.state_valuations.to_json(state))) if mdp.has_state_valuations() else {"state": state}
-        valuation = {}
-        for variable, value in valuation_jani.items():
-            if "_loc_prism2jani_" in variable:
-                continue
-            valuation[variable] = value
-
+        valuation = {"state": state} if variables is None else paynt.model.valuations.state_valuation(mdp, state, variables)
         state_valuation_to_action.append((valuation, action_label))
 
-    if not state_valuation_to_action:
-        return []
+    if len(state_valuation_to_action) < 2:
+        return state_valuation_to_action
 
     # omit variables that are assigned to the same value
     default_valuation, _ = state_valuation_to_action[0]

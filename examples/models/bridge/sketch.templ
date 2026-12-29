@@ -1,0 +1,27 @@
+// A walker wants to cross a river before dark. Only one of five bridges is open, and a closed one can be recognized only by walking up to it.
+mdp
+
+// the environment: the position of the open bridge
+hole int OPEN in {0..4};
+
+// at every step, darkness falls with this probability
+const double dusk = 0.05;
+
+module walker
+    // the position on the bank
+    x : [0..4] init 2;
+    // the walker has already been at the left end
+    turned : bool init false;
+    // the bridge at x turned out to be closed
+    closed : bool init false;
+    across : bool init false;
+    dark : bool init false;
+
+    [left]  !dark & !across & x>0 -> 1-dusk : (x'=x-1) & (closed'=false) & (turned'=turned | x=1) + dusk : (dark'=true);
+    [right] !dark & !across & x<4 -> 1-dusk : (x'=x+1) & (closed'=false) + dusk : (dark'=true);
+    [cross] !dark & !across & x=OPEN  -> 1-dusk : (across'=true) + dusk : (dark'=true);
+    [cross] !dark & !across & x!=OPEN -> 1-dusk : (closed'=true) + dusk : (dark'=true);
+    [done]  dark | across -> true;
+endmodule
+
+label "across" = across;

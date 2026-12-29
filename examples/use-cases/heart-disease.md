@@ -68,6 +68,30 @@ The medicine treats the ischemia, which the EKG detects. The PCTA is left for th
 
 ## Searching or learning?
 
+The controller of the paper, found by Storm, costs 127.04 on this model. It has 4 memory nodes, and the trees learned from it have 34 tests in total:
+
+```{code-cell} python3
+:tags: [hide-input]
+
+import matplotlib.pyplot as plt
+
+controllers = [
+    ("PAYNT, 1 node, 1 test", 144.29, "#257de0"),
+    ("PAYNT, 2 nodes, 2 tests", result.value, "#257de0"),
+    ("Azeem et al., 4 nodes, 34 tests", 127.04, "#f47230"),
+]
+figure, axes = plt.subplots(figsize=(6, 1.8))
+for name, cost, color in controllers:
+    axes.barh(name, cost, height=0.5, color=color)
+    axes.text(cost + 1, name, f"{cost:.2f}", va="center")
+axes.axvline(102, color="#666666", linewidth=1.5, linestyle=(0, (4, 3)))
+axes.text(102, -0.6, "102.00, if the doctor saw the disease", ha="center", color="#666666")
+axes.invert_yaxis()
+axes.set_xlabel("expected cost")
+axes.spines[["top", "right"]].set_visible(False)
+plt.show()
+```
+
 | Controller | Memory nodes | Tests in all trees | Expected cost |
 |---|---|---|---|
 | FSC of the paper (found by Storm), trees learned afterwards | 4 | 34 (9 of them only detect the start and the end) | 127.04 |

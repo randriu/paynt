@@ -517,6 +517,18 @@ def require_pomdp_for_fsc_with_trees(is_pomdp: bool, fsc_with_trees: bool) -> No
         raise UnsupportedError("--fsc-with-trees synthesizes an FSC of a POMDP: use --tree-depth alone for an MDP")
 
 
+def require_few_states_to_draw(num_states: int, limit: int = 60) -> None:
+    """Raise InvalidInputError for a picture of too many states to be of use."""
+    if num_states > limit:
+        raise InvalidInputError(f"a picture of {num_states} states would not be readable, the limit is {limit}")
+
+
+def require_no_assignment_to_draw(assignment: Any, kind: str) -> None:
+    """Raise UnsupportedError for a solution whose parameters are not those of the choices of the model: the tests of a tree, or the rules of an FSC."""
+    if assignment is not None:
+        raise UnsupportedError(f"the model of a problem of kind {kind!r} is drawn without a solution, which Result.to_graphviz draws")
+
+
 def require_choice_labels(model: Any) -> None:
     """Raise InvalidInputError if the choices of a given model have no labels, which PAYNT takes for the names of their actions."""
     if not model.has_choice_labeling():

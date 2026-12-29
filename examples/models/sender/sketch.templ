@@ -21,10 +21,10 @@ module sender
     waited : [0..5] init 0;
 
     [first] phase=0 -> p_first : (phase'=3) + (1 - p_first) : (phase'=1) & (waited'=0);
-    [] phase=1 & waited < WAIT -> (waited'=waited + 1);
-    [] phase=1 & waited >= WAIT -> (phase'=2);
+    [wait] phase=1 & waited < WAIT -> (waited'=waited + 1);
+    [ready] phase=1 & waited >= WAIT -> (phase'=2);
     [retry] phase=2 -> p_retry : (phase'=3) + (1 - p_retry) : (phase'=1) & (waited'=0);
-    [] phase=3 -> (phase'=3);
+    [done] phase=3 -> (phase'=3);
 endmodule
 
 label "delivered" = phase=3;

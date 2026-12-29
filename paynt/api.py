@@ -6,6 +6,9 @@ This module exposes high-level functions for programmatic use of PAYNT, also as 
     problem = paynt.load("models/tests/dt-maze", tree_depth=2)  # or paynt.from_model, paynt.from_coloring
     result = paynt.synthesize(problem, timeout=60)
     result.export("maze")
+
+It is a thin layer for the common tasks. To go deeper, use the modules of PAYNT as a library: Problem.factory makes the colored MDPs (paynt.colored_mdp),
+Problem.task has the specification and the settings (paynt.task), and get_synthesizer gives the synthesizer of the two (paynt.synthesizer), before it is run.
 """
 
 from __future__ import annotations
@@ -20,6 +23,8 @@ from typing import TYPE_CHECKING, Any
 from . import version
 
 if TYPE_CHECKING:
+    import graphviz
+
     import paynt.parameter_space.parameter_space
     import paynt.result
     import paynt.task
@@ -34,7 +39,10 @@ def get_version() -> str:
 
 @dataclass
 class Problem:
-    """What to synthesize, made by load, from_model or from_coloring; it can be solved several times."""
+    """What to synthesize, made by load, from_model or from_coloring; it can be solved several times.
+
+    Its specification is fixed, as the model is prepared for it: for another one, make another problem.
+    """
 
     # makes the colored MDPs, see get_synthesizer
     factory: Any = field(repr=False)
@@ -53,6 +61,18 @@ class Problem:
         self.kind = paynt.utils.error_handling.sketch_kind(self.factory)
         self.specification = str(self.task.specification)
         self._checking = paynt.specification.property.Property.settings()
+
+    def to_graphviz(self, assignment: paynt.parameter_space.parameter_space.ParameterSpace | None = None, others: bool = True) -> graphviz.Digraph:
+        """A picture of the model, if it is small: an MDP with the color of each choice below its action, or a POMDP, whose states of the same fill look the
+        same to the agent.
+
+        :param assignment: values of the parameters, whose choices are highlighted, for example Result.assignment; not for a tree or an FSC, see
+            Result.to_graphviz
+        :param others: whether to draw the choices that the assignment does not enable
+        """
+        import paynt.utils.picture
+
+        return paynt.utils.picture.problem_picture(self, assignment, others)
 
 
 #: the options of a problem that the model checking reads, the others are fields of its task (see _problem)
@@ -148,7 +168,7 @@ def synthesize(
 
     When the time is up, or on an interrupt (Ctrl+C), the result is the best solution found so far (see Result.stopped_by).
 
-    :param engine: the search method, "onebyone", "ar", "cegis", "hybrid" or "smpmc"
+    :param engine: the search engine, "ar", "cegis", "hybrid" or "smpmc"; or "onebyone", which only enumerates the designs
     :param timeout: the time limit in seconds
     :param optimum_threshold: a value of the objective that the solution has to improve on
     :param fsc_synthesis: for a POMDP, controllers of growing memory, until the time limit
@@ -162,10 +182,10 @@ def synthesize(
     if problem.kind == "pomdp_family":
         raise paynt.utils.error_handling.UnsupportedError("synthesis for a family of POMDPs is not supported")
     paynt.specification.property.Property.use_settings(problem._checking)
-    paynt.utils.timer.GlobalTimer.start(timeout)
     # only the main thread can handle an interrupt
     catches_interrupts = threading.current_thread() is threading.main_thread()
-    with paynt.utils.timer.Interrupt.catching() if catches_interrupts else contextlib.nullcontext():
+    interrupts = paynt.utils.timer.Interrupt.catching() if catches_interrupts else contextlib.nullcontext()
+    with paynt.utils.timer.GlobalTimer.limiting(timeout), interrupts:
         synthesizer = get_synthesizer(problem.factory, problem.task, engine, fsc_synthesis, dtnest=dtnest, policy_tree=policy_tree)
         result: paynt.result.Result = synthesizer.run(optimum_threshold)
     return result

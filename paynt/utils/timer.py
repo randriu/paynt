@@ -64,6 +64,17 @@ class GlobalTimer:
         cls.global_timer.start()
 
     @classmethod
+    @contextlib.contextmanager
+    def limiting(cls, time_limit_seconds: float | None = None) -> Generator[None]:
+        """Start the timer for the body only, a search after it has its own time."""
+        previous = cls.global_timer
+        cls.start(time_limit_seconds)
+        try:
+            yield
+        finally:
+            cls.global_timer = previous
+
+    @classmethod
     def read(cls) -> float:
         if cls.global_timer is None:
             logger.warning("attempting to read uninitialized GlobalTimer")

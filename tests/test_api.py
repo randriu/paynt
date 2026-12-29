@@ -19,6 +19,7 @@ import paynt.synthesizer.synthesizer_ar_robust
 import paynt.synthesizer.synthesizer_cegis
 import paynt.synthesizer.synthesizer_hybrid
 import paynt.synthesizer.synthesizer_onebyone
+import paynt.utils.timer
 
 from paynt.examples import paynt_models_dir
 from tests.helpers.models import get_sketch_paths, load_sketch
@@ -208,6 +209,12 @@ def test_a_synthesis_stops_at_its_time_limit():
     result = paynt.synthesize(paynt.load(folder("dt-fsc")), fsc_synthesis=True, timeout=1)
     assert result.stopped_by == "the time limit"
     assert result.value == pytest.approx(1)
+
+
+def test_the_time_limit_of_a_synthesis_ends_with_it(monkeypatch):
+    monkeypatch.setattr(paynt.utils.timer.GlobalTimer, "global_timer", None)
+    paynt.synthesize(paynt.load(folder("dt-maze"), tree_depth=0), timeout=60)
+    assert paynt.utils.timer.GlobalTimer.time_remaining() is None
 
 
 def test_a_synthesis_runs_outside_the_main_thread():

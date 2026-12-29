@@ -30,11 +30,27 @@ from paynt.parser.jani import JaniUnfolder
 from ._utils import substitute_suffix, make_rewards_action_based
 
 import os
+import codecs
 import json
 
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+def _is_text_file(path: str) -> bool:
+    """Whether a file starts like text.
+
+    A UMB file is an archive, and Storm prints an error for any other file that it tries to open as one.
+    """
+    with open(path, "rb") as file:
+        head = file.read(4096)
+    try:
+        # the last character may be cut off
+        codecs.getincrementaldecoder("utf-8")().decode(head)
+    except UnicodeDecodeError:
+        return False
+    return b"\0" not in head
 
 
 def _dataclass_task_kwargs(cls: type, task_kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -86,7 +102,7 @@ class Sketch:
 
         filetype = None
         prism_error: SyntaxError | None = None
-        if filetype is None:
+        if filetype is None and not _is_text_file(sketch_path):
             try:
                 logger.info("assuming sketch in UMB format...")
                 explicit_model = stormpy.build_model_from_umb(sketch_path)
@@ -182,7 +198,7 @@ class Sketch:
         assert specification is not None
         logger.info("sketch parsing OK")
 
-        explicit_model = cls.prepare_model(explicit_model, specification, use_exact)
+        explicit_model = cls.prepare_model(explicit_model, specification, use_exact, has_holes=parameter_space is not None)
         if export is not None:
             Sketch.export(export, sketch_path, jani_unfolder, explicit_model)
             logger.info("export OK, aborting...")
@@ -225,13 +241,17 @@ class Sketch:
         paynt.specification.property.Property.conditional_algorithm = conditional_algorithm
 
     @classmethod
-    def prepare_model(cls, explicit_model: Any, specification: paynt.specification.property.Specification, use_exact: bool) -> Any:
-        """The model with a label for every choice and the rewards on its choices, checked against the specification, whose until formulas are simplified."""
+    def prepare_model(cls, explicit_model: Any, specification: paynt.specification.property.Specification, use_exact: bool, has_holes: bool = False) -> Any:
+        """The model with a label for every choice and the rewards on its choices, checked against the specification, whose until formulas are simplified.
+
+        :param has_holes: whether several choices of a state may have the same action, for different options of the holes
+        """
         paynt.specification.property.Property.initialize(use_exact)
         updated = payntbind.synthesis.addMissingChoiceLabels(explicit_model)
         if updated is not None:
             explicit_model = updated
-        if not payntbind.synthesis.assertChoiceLabelingIsCanonic(explicit_model.nondeterministic_choice_indices, explicit_model.choice_labeling, False):
+        row_groups, labeling = explicit_model.nondeterministic_choice_indices, explicit_model.choice_labeling
+        if not has_holes and not payntbind.synthesis.assertChoiceLabelingIsCanonic(row_groups, labeling, False):
             logger.warning("WARNING: choice labeling for the model is not canonic")
 
         make_rewards_action_based(explicit_model)

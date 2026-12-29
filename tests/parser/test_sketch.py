@@ -104,6 +104,16 @@ label "goal" = s=1;
 """
 
 
+def test_a_text_sketch_is_not_opened_as_a_umb_archive(capfd):
+    load_sketch("tests/dt-maze")
+    assert "ArchiveReader" not in capfd.readouterr().out
+
+
+def test_a_text_file_may_be_cut_inside_a_character(tmp_path):
+    (tmp_path / "sketch.templ").write_text("a" * 4095 + "é", encoding="utf-8")
+    assert sketch._is_text_file(str(tmp_path / "sketch.templ"))
+
+
 def load_text(tmp_path, text):
     (tmp_path / "sketch.templ").write_text(text)
     (tmp_path / "sketch.props").write_text('P>=0.2 [F "goal"]\n')

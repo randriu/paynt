@@ -16,7 +16,7 @@ parcel and the wind differ from flight to flight. For which conditions is there 
 needed to cover them all?
 
 This is a family of MDPs. The holes of [sketch.templ](../models/drone/sketch.templ) describe the *conditions*, which the drone knows before it takes off but
-cannot choose.
+cannot choose them.
 
 ```{code-cell} python3
 import paynt
@@ -35,7 +35,7 @@ print("one program for all conditions:", result.success)
 
 ## A policy tree
 
-The opposite would be to compute a program for each of the 36 conditions. A policy tree needs far fewer: it splits the conditions only where one policy cannot
+Another view would be to compute a program for each of the 36 conditions. A policy tree needs far fewer: it splits the conditions only where one policy cannot
 serve all of them, and it reuses policies between branches.
 
 ```{code-cell} python3
@@ -48,6 +48,37 @@ for leaf in tree.collect_leaves():
 
 ```{code-cell} python3
 result.to_graphviz()
+```
+
+The same as a map of all conditions:
+
+```{code-cell} python3
+:tags: [hide-input]
+
+import matplotlib.pyplot as plt
+
+COLORS = ["#257de0", "#f47230", "#00b894"]
+WINDS, BATTERIES, WEIGHTS = [0, 2, 4, 6], [6, 9, 12], [0, 2, 4]
+figure, panels = plt.subplots(1, 3, figsize=(9, 2.4), sharey=True)
+for leaf in tree.collect_leaves():
+    conditions = leaf.parameter_space
+    values = {name: conditions.option_values(p, conditions.parameter_options(p)) for p, name in enumerate(conditions.parameter_to_name)}
+    for weight in values["WEIGHT"]:
+        for battery in values["BATTERY"]:
+            for wind in values["WIND"]:
+                cell = (WINDS.index(wind) - 0.5, BATTERIES.index(battery) - 0.5)
+                color = COLORS[leaf.policy_index] if leaf.sat else "#d9d9d9"
+                axes = panels[WEIGHTS.index(weight)]
+                axes.add_patch(plt.Rectangle(cell, 1, 1, facecolor=color, edgecolor="white", linewidth=2))
+                axes.text(cell[0] + 0.5, cell[1] + 0.5, leaf.policy_index if leaf.sat else "none", ha="center", va="center")
+for axes, weight in zip(panels, WEIGHTS):
+    axes.set(xlim=(-0.5, 3.5), ylim=(-0.5, 2.5), title=f"parcel of weight {weight}", xlabel="wind")
+    axes.set_xticks(range(4), WINDS)
+    axes.set_yticks(range(3), BATTERIES)
+    axes.tick_params(length=0)
+    axes.spines[:].set_visible(False)
+panels[0].set_ylabel("battery")
+plt.show()
 ```
 
 How to read it:

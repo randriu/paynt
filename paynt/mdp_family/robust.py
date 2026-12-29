@@ -7,7 +7,6 @@ the policy is explicit parameters too, and the environment's parameters are univ
 from __future__ import annotations
 
 import itertools
-import json
 import math
 from dataclasses import dataclass
 from typing import Any
@@ -16,6 +15,7 @@ import payntbind
 
 import paynt.colored_mdp
 import paynt.mdp_family._utils
+import paynt.model.valuations
 import paynt.parameter_space.parameter_space
 import paynt.synthesizer.forall
 import paynt.utils.error_handling
@@ -34,10 +34,11 @@ def _state_names(mdp: Any) -> list[str]:
     if not mdp.has_state_valuations():
         return [f"s{state}" for state in range(mdp.nr_states)]
     names = []
+    variables = paynt.model.valuations.program_variables(mdp)
     for state in range(mdp.nr_states):
-        valuation = json.loads(str(mdp.state_valuations.to_json(state)))
+        valuation = paynt.model.valuations.state_valuation(mdp, state, variables)
         # int(): print booleans as 0/1
-        names.append("&".join(f"{var}={int(value)}" for var, value in valuation.items() if not var.startswith("_loc_prism2jani")))
+        names.append("&".join(f"{var}={int(value)}" for var, value in valuation.items()))
     return names
 
 

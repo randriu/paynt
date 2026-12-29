@@ -88,21 +88,34 @@ that knows its exact position would need the average distance divided by 0.9, th
 print(sum(abs(x - 1) + abs(y - 1) for x in range(SIZE) for y in range(SIZE)) / SIZE**2 / 0.9)
 ```
 
-So three well-placed beacons are as good as knowing the exact position. The room with the beacons (B), the home (H), and the action in every cell:
+So three well-placed beacons are as good as knowing the exact position. This is the room, with the beacons (triangles), the cells where they are
+sensed, and the action in every cell:
 
 ```{code-cell} python3
-found = result.assignment.to_dict()
-print(found)
+:tags: [hide-input]
 
-ARROWS = {"up": "^", "down": "v", "right": ">", "left": "<"}
+import matplotlib.pyplot as plt
+
+found = result.assignment.to_dict()
+
+ARROWS = {"up": "↑", "down": "↓", "right": "→", "left": "←"}
+COLORS = ["#257de0", "#f47230", "#00b894"]
 beacons = [(found[f"x{b}"], found[f"y{b}"]) for b in range(num_beacons)]
-for y in reversed(range(SIZE)):
-    row = []
-    for x in range(SIZE):
-        sensed = [b for b, (bx, by) in enumerate(beacons) if abs(bx - x) + abs(by - y) <= RANGE]
-        cell = "H" if (x, y) == (1, 1) else ARROWS[found[rule(sensed)]]
-        row.append(cell + ("B" if (x, y) in beacons else " "))
-    print("  ".join(row))
+
+figure, axes = plt.subplots(figsize=(4, 4))
+for x, y in itertools.product(range(SIZE), repeat=2):
+    sensed = [b for b, (bx, by) in enumerate(beacons) if abs(bx - x) + abs(by - y) <= RANGE]
+    for b in sensed:
+        axes.add_patch(plt.Rectangle((x - 0.5, y - 0.5), 1, 1, color=COLORS[b], alpha=0.3, linewidth=0))
+    axes.text(x, y, "home" if (x, y) == (1, 1) else ARROWS[found[rule(sensed)]], ha="center", va="center", fontsize=11 if (x, y) == (1, 1) else 18)
+for b, (x, y) in enumerate(beacons):
+    axes.plot(x - 0.33, y + 0.33, marker="^", markersize=11, color=COLORS[b])
+axes.set(xlim=(-0.5, SIZE - 0.5), ylim=(-0.5, SIZE - 0.5), xticks=range(SIZE), yticks=range(SIZE), xlabel="x", ylabel="y")
+axes.set_xticks([x + 0.5 for x in range(SIZE)], minor=True)
+axes.set_yticks([y + 0.5 for y in range(SIZE)], minor=True)
+axes.grid(which="minor", color="#d0d0d0")
+axes.tick_params(which="both", length=0)
+plt.show()
 ```
 
 ## Why a general coloring?
@@ -117,4 +130,4 @@ choice would have to be copied for every placement of all the beacons. The gener
 | 3 | 8 | 1 500 007 | 103 |
 | 4 | 16 | 37 500 007 | 103 |
 
-General colorings work with the methods smpmc, cegis and onebyone. The methods ar and hybrid need the standard one.
+General colorings work with the engines smpmc and cegis. The engines ar and hybrid need the standard one.

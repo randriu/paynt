@@ -9,7 +9,7 @@ kernelspec:
   name: python3
 ---
 
-# Synthesize a sketch
+# Synthesize from a sketch
 
 A sketch is a probabilistic program with holes, and a specification. PAYNT looks for values of the holes such that the program meets the specification. The sketch
 here ([sketch.templ](../models/sender/sketch.templ)) is a sender that repeats a message over a lossy link until it gets through. Three holes are open: the power of the
@@ -31,13 +31,20 @@ print(result.success, result.assignment.to_dict())
 
 ## The best solution
 
-With an objective in the specification, PAYNT looks for the best values. When the search finishes, they are proven to be the best. The properties may also be given as text:
+With an objective in the specification, PAYNT looks for the best values. When the search finishes, they are proven to be the best. To change the specification, load
+the sketch again with other properties, which may be given as text:
 
 ```{code-cell} python3
 problem = paynt.load(SENDER, 'R{"cost"}min=? [F "delivered"]')
 best = paynt.synthesize(problem)
 print(best.value, best.assignment.to_dict())
 print("the optimum is between", best.optimum_bounds.lower, "and", best.optimum_bounds.upper)
+```
+
+This is the sender with these values, a Markov chain. Below every action are the holes that it depends on:
+
+```{code-cell} python3
+problem.to_graphviz(best.assignment, others=False)
 ```
 
 ## No solution
