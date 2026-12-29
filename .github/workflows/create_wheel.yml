@@ -57,7 +57,7 @@ jobs:
           set -euo pipefail
           set -x
 
-          apt update && DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC apt install -y python3 python3-pip python3-venv python3-dev
+          apt update && DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC apt install -y python3 python3-pip python3-venv python3-dev libatomic1
 
           # Get major+minor version (e.g. "311" for Python 3.11)
           PY_VER=$(python3 -c "import sys; print(f'{sys.version_info.major}{sys.version_info.minor}')")
@@ -246,7 +246,7 @@ jobs:
 
           # Install Python & pip (varies per distro)
           if command -v apt; then
-            apt update && DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC apt install -y python3 python3-pip python3-venv python3-dev
+            apt update && DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC apt install -y python3 python3-pip python3-venv python3-dev libatomic1
           elif command -v dnf; then
             # libatomic is not shipped on fedora
             dnf install -y python3 python3-pip python3-devel libatomic
