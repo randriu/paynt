@@ -1,0 +1,21 @@
+// An agent walks through a corridor of 6 cells. Walking slowly takes 2 time units per step, and walking fast takes 1. Two cells have a rough floor, where a fast
+// agent falls half the time and has to start again.
+mdp
+
+const int N = 6;
+formula rough = x=1 | x=4;
+
+module corridor
+    x : [0..N] init 0;
+    [slow] x<N -> 0.9 : (x'=x+1) + 0.1 : true;
+    [fast] x<N & !rough -> 0.9 : (x'=x+1) + 0.1 : true;
+    [fast] x<N & rough -> 0.5 : (x'=x+1) + 0.5 : (x'=0);
+    [done] x=N -> true;
+endmodule
+
+rewards "time"
+    [slow] true : 2;
+    [fast] true : 1;
+endrewards
+
+label "goal" = x=N;

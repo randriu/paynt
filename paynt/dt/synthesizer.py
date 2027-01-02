@@ -19,7 +19,6 @@ from paynt.dt.synthesizer_ar_dt import SynthesizerARDt
 
 from ._utils import DT_INNER_METHODS, make_inner_synthesizer, simplify_tree
 
-import os
 import json
 
 import logging
@@ -59,6 +58,7 @@ def _run_dt_map_scheduler(
         success=dt_synthesizer.best_tree is not None,
         value=dt_synthesizer.best_tree_value,
         tree=dt_synthesizer.best_tree,
+        node_trees=dt_synthesizer.memory_node_trees(),
         fsc=dt_synthesizer.best_tree_fsc(),
         undecided=dt_synthesizer.undecided,
         stopped_by=dt_synthesizer.stopped_by,
@@ -78,6 +78,7 @@ def _run_dtpaynt(
         success=dt_synthesizer.best_tree is not None,
         value=dt_synthesizer.best_tree_value,
         tree=dt_synthesizer.best_tree,
+        node_trees=dt_synthesizer.memory_node_trees(),
         fsc=dt_synthesizer.best_tree_fsc(),
         undecided=dt_synthesizer.undecided,
         stopped_by=dt_synthesizer.stopped_by,
@@ -156,27 +157,19 @@ class DtSynthesizer:
             return "optimal scheduler"
         return "MDP lower bound" if self.task.get_property().minimizing else "MDP upper bound"
 
-    def memory_node_trees(self) -> list[paynt.dt.decision_tree.DecisionTreeNode] | None:
+    def memory_node_trees(self) -> list[paynt.dt.decision_tree.DecisionTree] | None:
         """The tree of each memory node in the best tree, with fsc_with_trees; None otherwise."""
         factory = self.colored_mdp_factory
         if self.best_tree is None or factory.memory_split_levels == 0:
             return None
         assert factory.memory_variable_index is not None and factory.pomdp_tree_info is not None
-        return paynt.dt._utils.memory_node_subtrees(self.best_tree, factory.memory_variable_index, factory.pomdp_tree_info.memory_size)
+        return paynt.dt._utils.memory_node_trees(self.best_tree, factory.memory_variable_index, factory.pomdp_tree_info.memory_size)
 
     def best_tree_string(self) -> str:
         """The best tree, or with fsc_with_trees the tree of each memory node."""
         assert self.best_tree is not None
-        factory = self.colored_mdp_factory
-        if factory.memory_split_levels == 0:
-            return self.best_tree.to_string()
-        assert factory.memory_variable_index is not None and factory.pomdp_tree_info is not None
-        output = self.best_tree.copy()
-        output.normalize_boolean_variable_nodes_for_output()
-        subtrees = paynt.dt._utils.memory_node_subtrees(output, factory.memory_variable_index, factory.pomdp_tree_info.memory_size)
-        return "".join(
-            f"memory node {node}:\n" + subtree.to_string(output.variables, output.action_labels, indent_level=1) for node, subtree in enumerate(subtrees)
-        )
+        trees = self.memory_node_trees()
+        return self.best_tree.to_string() if trees is None else paynt.dt._utils.memory_node_trees_to_string(trees)
 
     def best_tree_fsc(self) -> paynt.pomdp.fsc.FscFactored | None:
         """The FSC of the best tree over a POMDP, None for a tree over an MDP or without a tree."""
@@ -195,7 +188,7 @@ class DtSynthesizer:
             nodes = len(self.best_tree.collect_nonterminals())
             tree = f"tree: depth {self.best_tree.get_depth()}, {nodes} decision {'node' if nodes == 1 else 'nodes'}"
         else:
-            nodes = sum(subtree.num_decision_nodes() for subtree in subtrees)
+            nodes = sum(subtree.root.num_decision_nodes() for subtree in subtrees)
             depth = max(subtree.get_depth() for subtree in subtrees)
             tree = f"trees of {len(subtrees)} memory nodes: depth {depth}, {nodes} decision {'node' if nodes == 1 else 'nodes'}"
         values = f"{self.scheduler_value_name}: {rounded(optimal_value)}"
@@ -225,25 +218,6 @@ class DtSynthesizer:
 
     def compute_normalized_value(self, value: float, opt: float, random: float) -> float:
         return (value - random) / (opt - random) if opt - random != 0 else 1.0
-
-    def export_decision_tree(self, decision_tree: paynt.dt.decision_tree.DecisionTree, export_filename_base: str) -> None:
-        tree = decision_tree.to_graphviz()
-        tree_filename = export_filename_base + ".dot"
-        directory = os.path.dirname(tree_filename)
-        if directory:
-            os.makedirs(directory, exist_ok=True)
-        with open(tree_filename, "w") as file:
-            file.write(tree.source)
-        logger.info(f"exported decision tree to {tree_filename}")
-
-        tree_visualization_filename = export_filename_base + ".png"
-        tree.render(export_filename_base, format="png", cleanup=True)  # using export_filename_base since graphviz appends .png by default
-        logger.info(f"exported decision tree visualization to {tree_visualization_filename}")
-
-        tree_string_filename = export_filename_base + ".txt"
-        with open(tree_string_filename, "w") as file:
-            file.write(decision_tree.to_string())
-        logger.info(f"exported decision tree string to {tree_string_filename}")
 
     def synthesize_tree(self, depth: int, timeout: int | None = None) -> None:
         self.colored_mdp = self.colored_mdp_factory.reset_tree(depth, general=(self.method != "ar"))
@@ -432,8 +406,6 @@ class DtSynthesizer:
             relevant_state_valuations = [info.relevant_state_valuations[state] for state in info.state_is_relevant_bv]
             self.best_tree.simplify(relevant_state_valuations)
             logger.info(f"printing the synthesized tree below:\n{self.best_tree_string()}")
-            if self.task.export_synthesis_filename_base is not None:
-                self.export_decision_tree(self.best_tree, self.task.export_synthesis_filename_base)
         optimum_bounds = self.tree_bounds(opt_result_value) if scheduler_choices is None else None
         self.print_summary(run_timer.read(), self.summary_details(opt_result_value, random_result_value), optimum_bounds)
 
@@ -441,6 +413,7 @@ class DtSynthesizer:
             success=self.best_tree is not None,
             value=self.best_tree_value,
             tree=self.best_tree,
+            node_trees=self.memory_node_trees(),
             fsc=self.best_tree_fsc(),
             undecided=self.undecided,
             stopped_by=self.stopped_by,

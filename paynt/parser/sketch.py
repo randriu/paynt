@@ -30,11 +30,27 @@ from paynt.parser.jani import JaniUnfolder
 from ._utils import substitute_suffix, make_rewards_action_based
 
 import os
+import codecs
 import json
 
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+def _is_text_file(path: str) -> bool:
+    """Whether a file starts like text.
+
+    A UMB file is an archive, and Storm prints an error for any other file that it tries to open as one.
+    """
+    with open(path, "rb") as file:
+        head = file.read(4096)
+    try:
+        # the last character may be cut off
+        codecs.getincrementaldecoder("utf-8")().decode(head)
+    except UnicodeDecodeError:
+        return False
+    return b"\0" not in head
 
 
 def _dataclass_task_kwargs(cls: type, task_kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -77,11 +93,7 @@ class Sketch:
         decpomdp_manager: Any = None
         obs_evaluator: Any = None
 
-        paynt.specification.property.Property.model_checking_precision = precision
-        paynt.specification.property.Property.dtmc_precision = dtmc_precision
-        paynt.specification.property.Property.sound = sound or certify
-        paynt.specification.property.Property.certify = certify
-        paynt.specification.property.Property.conditional_algorithm = conditional_algorithm
+        cls.set_model_checking(precision, sound, certify, conditional_algorithm, dtmc_precision)
 
         # check path
         if not os.path.isfile(sketch_path):
@@ -90,7 +102,7 @@ class Sketch:
 
         filetype = None
         prism_error: SyntaxError | None = None
-        if filetype is None:
+        if filetype is None and not _is_text_file(sketch_path):
             try:
                 logger.info("assuming sketch in UMB format...")
                 explicit_model = stormpy.build_model_from_umb(sketch_path)
@@ -186,11 +198,60 @@ class Sketch:
         assert specification is not None
         logger.info("sketch parsing OK")
 
+        explicit_model = cls.prepare_model(explicit_model, specification, use_exact, has_holes=parameter_space is not None)
+        if export is not None:
+            Sketch.export(export, sketch_path, jani_unfolder, explicit_model)
+            logger.info("export OK, aborting...")
+            exit(0)
+        return cls.factory_and_task(
+            explicit_model, specification, task_kwargs, use_exact, parameter_space, coloring, family_type, obs_evaluator, decpomdp_manager
+        )
+
+    @classmethod
+    def load_model(
+        cls,
+        explicit_model: Any,
+        properties: str,
+        parameter_space: paynt.parameter_space.parameter_space.ParameterSpace | None = None,
+        coloring: Any = None,
+        relative_error: float = 0,
+        precision: float = 1e-4,
+        task_kwargs: dict[str, Any] | None = None,
+        sound: bool = False,
+        certify: bool = False,
+        conditional_algorithm: str = "default",
+        dtmc_precision: float = 1e-6,
+    ) -> tuple[Any, paynt.task.SynthesisTask]:
+        """As load_sketch, for a sparse model of stormpy, with a coloring over parameter_space if they are given (then it is a colored MDP as it is)."""
+        cls.set_model_checking(precision, sound, certify, conditional_algorithm, dtmc_precision)
+        paynt.utils.error_handling.require_choice_labels(explicit_model)
+        use_exact = explicit_model.is_exact
+        specification = PrismParser.parse_specification(None, relative_error, use_exact=use_exact, properties=properties)
+        explicit_model = cls.prepare_model(explicit_model, specification, use_exact)
+        family_type = None if parameter_space is None else "DTMC"
+        return cls.factory_and_task(explicit_model, specification, task_kwargs, use_exact, parameter_space, coloring, family_type)
+
+    @classmethod
+    def set_model_checking(cls, precision: float, sound: bool, certify: bool, conditional_algorithm: str, dtmc_precision: float) -> None:
+        """Set how the models of the sketch are checked, before its properties are read."""
+        paynt.specification.property.Property.model_checking_precision = precision
+        paynt.specification.property.Property.dtmc_precision = dtmc_precision
+        paynt.specification.property.Property.sound = sound or certify
+        paynt.specification.property.Property.certify = certify
+        paynt.specification.property.Property.conditional_algorithm = conditional_algorithm
+
+    @classmethod
+    def prepare_model(cls, explicit_model: Any, specification: paynt.specification.property.Specification, use_exact: bool, has_holes: bool = False) -> Any:
+        """The model with a label for every choice and the rewards on its choices, checked against the specification, whose until formulas are simplified.
+
+        :param has_holes: whether several choices of a state may have the same action, for different options of the holes
+        """
         paynt.specification.property.Property.initialize(use_exact)
         updated = payntbind.synthesis.addMissingChoiceLabels(explicit_model)
         if updated is not None:
             explicit_model = updated
-        if not payntbind.synthesis.assertChoiceLabelingIsCanonic(explicit_model.nondeterministic_choice_indices, explicit_model.choice_labeling, False):
+        row_groups, labeling = explicit_model.nondeterministic_choice_indices, explicit_model.choice_labeling
+        if not has_holes and not payntbind.synthesis.assertChoiceLabelingIsCanonic(row_groups, labeling, False):
             logger.warning("WARNING: choice labeling for the model is not canonic")
 
         make_rewards_action_based(explicit_model)
@@ -199,23 +260,36 @@ class Sketch:
         paynt.utils.error_handling.require_labels_and_reward_models(specification, explicit_model)
         specification.transform_until_to_eventually(explicit_model)
         negative = specification.properties_with_negative_rewards(explicit_model)
-        paynt.utils.error_handling.require_no_negative_rewards_in_sound_mode(negative, sound, certify)
+        settings = paynt.specification.property.Property
+        paynt.utils.error_handling.require_no_negative_rewards_in_sound_mode(negative, settings.sound, settings.certify)
         if negative:
             paynt.specification.property.Property.set_negative_rewards(use_exact)
         logger.info(f"found the following specification {specification}")
+        return explicit_model
 
-        if export is not None:
-            Sketch.export(export, sketch_path, jani_unfolder, explicit_model)
-            logger.info("export OK, aborting...")
-            exit(0)
+    @classmethod
+    def factory_and_task(
+        cls,
+        explicit_model: Any,
+        specification: paynt.specification.property.Specification,
+        task_kwargs: dict[str, Any] | None = None,
+        use_exact: bool = False,
+        parameter_space: paynt.parameter_space.parameter_space.ParameterSpace | None = None,
+        coloring: Any = None,
+        family_type: str | None = None,
+        obs_evaluator: Any = None,
+        decpomdp_manager: Any = None,
+    ) -> tuple[Any, paynt.task.SynthesisTask]:
+        """The factory of the colored MDPs of a prepared model, of the kind that fits the model, and the task.
 
+        :param family_type: with a parameter_space: "DTMC", "MDP" or "POMDP", what a value of all the parameters leaves of the model
+        """
         task_kwargs = task_kwargs or {}
         task = paynt.task.SynthesisTask.from_specification(specification, use_exact=use_exact, **task_kwargs)
 
         colored_mdp_factory: Any
         build_task: Any
-        if jani_unfolder is not None:
-            assert parameter_space is not None
+        if parameter_space is not None:
             if family_type == "DTMC":
                 colored_mdp = paynt.colored_mdp.ColoredMdp(explicit_model, parameter_space, coloring, use_exact=use_exact)
                 colored_mdp_factory = paynt.colored_mdp.IdentityColoredMdpFactory(colored_mdp, task)

@@ -531,8 +531,8 @@ class SynthesizerAR(paynt.synthesizer.synthesizer.Synthesizer):
             result.improving_assignment = assignment
             result.improving_value = improving_value
             # the best design of the node if it attains the best case; Storm's scheduler for a minimized reward may not (with an end component of zero
-            # reward), and then another design may do better
-            result.can_improve = several_designs and opt.meets_op(result.primary.optimistic_value, improving_value)
+            # reward), and then another design may do better, unless the designs all behave like it
+            result.can_improve = several_designs and not mdp.is_deterministic and opt.meets_op(result.primary.optimistic_value, improving_value)
         elif several_designs and not opt.result_valid(value):
             # it never surely reaches the target, the other designs may: the best case is infinite, or Storm's scheduler for a finite one is not the best (for
             # a minimized reward it can pick a choice that leaves the target unreachable)

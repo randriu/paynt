@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
+
+import graphviz
 
 import paynt.result
+import paynt.utils.export
+
 from .policy_tree import PolicyTree
 
 
@@ -16,3 +21,15 @@ class PolicyTreeResult(paynt.result.Result):
     """
 
     policy_tree: PolicyTree | None = None
+
+    def solution_to_json(self) -> dict[str, Any]:
+        if self.policy_tree is None or self.colored_mdp is None:
+            return {}
+        policies = self.policy_tree.extract_policies(self.colored_mdp)
+        return {
+            "policy_tree": self.policy_tree.to_json(),
+            "policies": {name: paynt.utils.export.policy_rules(policy) for name, policy in policies.items()},
+        }
+
+    def to_graphviz(self) -> graphviz.Digraph | None:
+        return None if self.policy_tree is None else self.policy_tree.to_graphviz()

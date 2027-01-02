@@ -1,0 +1,38 @@
+// A sender transmits one message over a lossy radio link and retries until it gets through.
+//
+// A design chooses
+//   - POWER_FIRST: the transmit power of the first attempt;
+//   - POWER_RETRY: the transmit power of every retry;
+//   - WAIT:        the time units to wait before a retry (a pause lets the interference die down).
+// More power makes an attempt succeed more often, but costs more energy; waiting costs time.
+dtmc
+
+hole int POWER_FIRST in {1..4};
+hole int POWER_RETRY in {1..4};
+hole int WAIT in {0..5};
+
+// the chance that an attempt gets through
+formula p_first = min(0.95, 0.3 + 0.2 * POWER_FIRST);
+formula p_retry = min(0.95, 0.3 + 0.2 * POWER_RETRY + 0.1 * WAIT);
+
+module sender
+    // 0: first attempt, 1: waiting before a retry, 2: retrying, 3: delivered
+    phase : [0..3] init 0;
+    waited : [0..5] init 0;
+
+    [first] phase=0 -> p_first : (phase'=3) + (1 - p_first) : (phase'=1) & (waited'=0);
+    [wait] phase=1 & waited < WAIT -> (waited'=waited + 1);
+    [ready] phase=1 & waited >= WAIT -> (phase'=2);
+    [retry] phase=2 -> p_retry : (phase'=3) + (1 - p_retry) : (phase'=1) & (waited'=0);
+    [done] phase=3 -> (phase'=3);
+endmodule
+
+label "delivered" = phase=3;
+
+// the cost of a design: every attempt costs energy (its power), and every time unit until the message is through costs 1.
+// (A hole may appear in the reward of a transition, as here, but not in the reward of a state: PAYNT refuses that.)
+rewards "cost"
+    [first] true : POWER_FIRST;
+    [retry] true : POWER_RETRY;
+    phase<3 : 1;
+endrewards

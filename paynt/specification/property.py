@@ -159,6 +159,26 @@ class Property:
             cls.environment.modelchecker().conditional().precision = stormpy.Rational(0)
 
     @classmethod
+    def settings(cls) -> dict[str, Any]:
+        """How the models of the sketch loaded last are checked, for use_settings: loading another one changes it."""
+        names = [
+            "environment",
+            "environment_expected_visits",
+            "model_checking_precision",
+            "dtmc_precision",
+            "sound",
+            "certify",
+            "negative_rewards",
+            "conditional_algorithm",
+        ]
+        return {name: getattr(cls, name) for name in names}
+
+    @classmethod
+    def use_settings(cls, settings: dict[str, Any]) -> None:
+        for name, value in settings.items():
+            setattr(cls, name, value)
+
+    @classmethod
     def use_solvers_for_negative_rewards(cls, solver: Any) -> None:
         """Set the methods of solver, a Storm solver environment, that work with negative rewards.
 

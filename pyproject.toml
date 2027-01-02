@@ -67,6 +67,8 @@ test = [
     "pytest-randomly",
     "nbval",
     "numpy",
+    # the examples
+    "matplotlib",
 ]
 mutation = [
     "mutmut>=3.8",

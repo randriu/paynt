@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pytest
 
+import paynt.api
 import paynt.parser.sketch
 import paynt.mdp_family.robust
 
@@ -155,3 +156,25 @@ class TestStateNames:
         assert len(names) == mdp_family_rocks_4_2.colored_mdp.underlying_mdp.nr_states
         assert "clk=0&visit1=0&visit2=0&x=1&y=1" in names
         assert not any("_loc_prism2jani" in name for name in names)
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_the_policy_of_a_family_with_rewards(tmp_path, exact):
+    """The translation of the sketch to JANI makes a variable of the reward, a rational one in exact mode."""
+    (tmp_path / "sketch.templ").write_text("""mdp
+hole int H in {1..2};
+module m
+    s : [0..2] init 0;
+    [slow] s=0 -> (s'=2);
+    [fast] s=0 -> 1/H : (s'=1) + 1-1/H : (s'=2);
+    [go] s=1 -> (s'=2);
+    [stay] s=2 -> true;
+endmodule
+rewards "cost" s=0 : 1/3; s=1 : 1; endrewards
+label "end" = s=2;
+""")
+    problem = paynt.api.load(str(tmp_path), 'R{"cost"}<=1/3 [F "end"]', exact=exact)
+    result = paynt.api.synthesize(problem)
+    [rule] = result.to_json()["policy"]
+    assert rule["state"]["s"] == 0 and rule["action"] == "slow"
+    assert "cost" not in rule["state"]

@@ -375,33 +375,16 @@ class PolicyTreeSynthesizer(paynt.synthesizer.synthesizer.Synthesizer):
 
     @paynt.task.runs_on_specification_copy
     def run(self, optimum_threshold: Any = None) -> paynt.mdp_family.result.PolicyTreeResult:
-        evaluations = self.evaluate()
-        success = len(evaluations) > 0 and all(evaluation.sat for evaluation in evaluations)
-        return paynt.mdp_family.result.PolicyTreeResult(success, policy_tree=self.policy_tree, undecided=list(self.undecided), stopped_by=self.stopped_by)
+        return self.build_result(self.evaluate())
+
+    def build_result(self, evaluations: list[Any]) -> paynt.mdp_family.result.PolicyTreeResult:
+        return paynt.mdp_family.result.PolicyTreeResult(
+            success=len(evaluations) > 0 and all(evaluation.sat for evaluation in evaluations),
+            undecided=list(self.undecided),
+            stopped_by=self.stopped_by,
+            colored_mdp=self.colored_mdp,
+            policy_tree=self.policy_tree,
+        )
 
     def export_evaluation_result(self, evaluations: list[Any], export_filename_base: str) -> None:
-        import json
-
-        policies = self.policy_tree.extract_policies(self.colored_mdp)
-        policies_json = {}
-        for _index, key_value in enumerate(policies.items()):
-            policy_id, policy = key_value
-            policy_json = paynt.mdp_family._utils.policy_to_json(policy)
-            policies_json[policy_id] = policy_json
-        policies_string = json.dumps(policies_json, indent=4)
-
-        policies_filename = export_filename_base + ".json"
-        with open(policies_filename, "w") as file:
-            file.write(policies_string)
-
-        logger.info(f"exported policies to {policies_filename}")
-
-        tree = self.policy_tree.extract_policy_tree(self.colored_mdp)
-        tree_filename = export_filename_base + ".dot"
-        with open(tree_filename, "w") as file:
-            file.write(tree.source)
-        logger.info(f"exported policy tree to {tree_filename}")
-
-        tree_visualization_filename = export_filename_base + ".png"
-        tree.render(export_filename_base, format="png", cleanup=True)  # using export_filename_base since graphviz appends .png by default
-        logger.info(f"exported policy tree visualization to {tree_visualization_filename}")
+        self.build_result(evaluations).export(export_filename_base)

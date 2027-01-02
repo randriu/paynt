@@ -9,6 +9,8 @@ import collections
 import contextlib
 import itertools
 import json
+import math
+import os
 import re
 from collections.abc import Generator, Sequence
 from typing import TYPE_CHECKING, Any
@@ -42,6 +44,22 @@ class InvalidInputError(PayntError, ValueError):
 
 class UnsupportedError(PayntError, NotImplementedError):
     """Input that PAYNT does not support yet: a property or an option that an engine or a feature does not handle."""
+
+
+def require_one_model(folder: str, models: list[str], extensions: tuple[str, ...]) -> None:
+    """:param models: the files of the folder with one of the extensions"""
+    if not models:
+        raise InvalidInputError(f"the folder {folder} has no model file ({', '.join(extensions)})")
+    if len(models) > 1:
+        raise InvalidInputError(f"the folder {folder} has several models, give the name of one: {', '.join(models)}")
+
+
+def require_properties_file(path: str | None) -> None:
+    if path is not None and os.path.isfile(path):
+        return
+    folder = os.path.dirname(path or "") or "."
+    others = sorted(name for name in os.listdir(folder) if name.endswith(".props")) if os.path.isdir(folder) else []
+    raise InvalidInputError(f"the properties file {path} does not exist" + (f", give the name of one: {', '.join(others)}" if others else ""))
 
 
 class StateWithoutChoice(RuntimeError):
@@ -492,6 +510,14 @@ def require_supported_method(method: str, supported: Sequence[str], what: str) -
         raise InvalidInputError(f"{what} supports engine {_one_of([repr(name) for name in supported])}, got {method!r}")
 
 
+def require_finite_optimum_for_dtnest(optimum: Any) -> None:
+    """Raise UnsupportedError for an infinite value of the best scheduler, which no tree is close to."""
+    if optimum == math.inf:
+        raise UnsupportedError(
+            "dtnest accepts trees whose value is close to that of the best scheduler, which is infinite here: use decision-tree synthesis without --dtnest"
+        )
+
+
 def require_mdp_for_dtnest(is_pomdp: bool) -> None:
     """Raise UnsupportedError for dtnest on a POMDP: it takes the best scheduler of the MDP as the tree to approximate, which a tree over the observations need
     not come close to."""
@@ -506,6 +532,30 @@ def require_pomdp_for_fsc_with_trees(is_pomdp: bool, fsc_with_trees: bool) -> No
     """Raise UnsupportedError for --fsc-with-trees on an MDP, which has no FSCs."""
     if fsc_with_trees and not is_pomdp:
         raise UnsupportedError("--fsc-with-trees synthesizes an FSC of a POMDP: use --tree-depth alone for an MDP")
+
+
+def require_few_states_to_draw(num_states: int, limit: int = 60) -> None:
+    """Raise InvalidInputError for a picture of too many states to be of use."""
+    if num_states > limit:
+        raise InvalidInputError(f"a picture of {num_states} states would not be readable, the limit is {limit}")
+
+
+def require_no_assignment_to_draw(assignment: Any, kind: str) -> None:
+    """Raise UnsupportedError for a solution whose parameters are not those of the choices of the model: the tests of a tree, or the rules of an FSC."""
+    if assignment is not None:
+        raise UnsupportedError(f"the model of a problem of kind {kind!r} is drawn without a solution, which Result.to_graphviz draws")
+
+
+def require_choice_labels(model: Any) -> None:
+    """Raise InvalidInputError if the choices of a given model have no labels, which PAYNT takes for the names of their actions."""
+    if not model.has_choice_labeling():
+        raise InvalidInputError("the choices of the model have no labels to name their actions: build it with choice labels, as paynt.build_model does")
+
+
+def require_state_valuations(mdp: Any) -> None:
+    """Raise InvalidInputError if the MDP has no state valuations, which its decision trees read."""
+    if not mdp.has_state_valuations():
+        raise InvalidInputError("a decision tree tests the variables of the states, but the model has no state valuations")
 
 
 def require_observation_valuations(pomdp: Any) -> None:
@@ -552,6 +602,13 @@ def sketch_kind(colored_mdp_factory: Any) -> str:
     """The kind of sketch the factory makes, as SKETCH_KINDS names it: its feature_kind, except that a POMDP given to decision-tree synthesis is "dt_pomdp"."""
     kind: str = colored_mdp_factory.feature_kind
     return "dt_pomdp" if kind == "dt" and getattr(colored_mdp_factory, "is_pomdp", False) else kind
+
+
+def require_known_options(given: Sequence[str], known: Sequence[str], sketch_kind: str) -> None:
+    """Raise InvalidInputError for an option of paynt.load, from_model or from_coloring that a problem of this kind does not have."""
+    for name in given:
+        if name not in known:
+            raise InvalidInputError(f"there is no option {name!r} for {SKETCH_KINDS[sketch_kind]}, the options are: {', '.join(sorted(known))}")
 
 
 def require_sketch_kind(option: str, sketch_kind: str, kinds: Sequence[str]) -> None:

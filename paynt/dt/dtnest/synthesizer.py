@@ -518,6 +518,7 @@ class DtNest(DtSynthesizer):
 
         opt_result_value = mc_result.value
         logger.info(f"the optimal scheduler has value: {opt_result_value}")
+        paynt.utils.error_handling.require_finite_optimum_for_dtnest(opt_result_value)
 
         if DONT_CARE_ACTION_LABEL in info.action_labels:
             from .._utils import get_random_choices
@@ -549,8 +550,6 @@ class DtNest(DtSynthesizer):
             relevant_state_valuations = [info.relevant_state_valuations[state] for state in info.state_is_relevant_bv]
             self.best_tree.simplify(relevant_state_valuations)
             logger.info(f"printing the synthesized tree below:\n{self.best_tree.to_string()}")
-            if self.task.export_synthesis_filename_base is not None:
-                self.export_decision_tree(self.best_tree, self.task.export_synthesis_filename_base)
         details = self.summary_details(opt_result_value, random_result_value, baseline)
         if self.best_tree is not None:
             details.append(

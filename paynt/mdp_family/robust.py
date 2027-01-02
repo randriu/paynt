@@ -7,24 +7,38 @@ the policy is explicit parameters too, and the environment's parameters are univ
 from __future__ import annotations
 
 import itertools
-import json
 import math
+from dataclasses import dataclass
 from typing import Any
 
 import payntbind
 
 import paynt.colored_mdp
+import paynt.mdp_family._utils
+import paynt.model.valuations
+import paynt.parameter_space.parameter_space
+import paynt.synthesizer.forall
 import paynt.utils.error_handling
+
+
+@dataclass(kw_only=True)
+class RobustPolicyInfo:
+    """What the policy parameters stand for, attached as ColoredMdp.feature_info."""
+
+    family: paynt.colored_mdp.ColoredMdp
+    # the parameter of each state with several actions
+    state_to_parameter: dict[int, int]
 
 
 def _state_names(mdp: Any) -> list[str]:
     if not mdp.has_state_valuations():
         return [f"s{state}" for state in range(mdp.nr_states)]
     names = []
+    variables = paynt.model.valuations.program_variables(mdp)
     for state in range(mdp.nr_states):
-        valuation = json.loads(str(mdp.state_valuations.to_json(state)))
+        valuation = paynt.model.valuations.state_valuation(mdp, state, variables)
         # int(): print booleans as 0/1
-        names.append("&".join(f"{var}={int(value)}" for var, value in valuation.items() if not var.startswith("_loc_prism2jani")))
+        names.append("&".join(f"{var}={int(value)}" for var, value in valuation.items()))
     return names
 
 
@@ -101,11 +115,13 @@ def add_policy_parameters(colored_mdp: paynt.colored_mdp.ColoredMdp) -> tuple[pa
         )
 
     nci = mdp.nondeterministic_choice_indices
+    state_to_parameter = {}
     for state in range(mdp.nr_states):
         actions = info.state_to_actions[state]
         if len(actions) < 2:
             continue
         parameter = parameter_space.num_parameters
+        state_to_parameter[state] = parameter
         parameter_space.add_parameter(f"A([{state_names[state]}])", [info.action_labels[action] for action in actions])
         for choice in range(nci[state], nci[state + 1]):
             choice_to_assignment[choice].append((parameter, actions.index(info.choice_to_action[choice])))
@@ -113,6 +129,7 @@ def add_policy_parameters(colored_mdp: paynt.colored_mdp.ColoredMdp) -> tuple[pa
     coloring = payntbind.synthesis.Coloring(parameter_space.native, nci, choice_to_assignment)
     # "generic": with the policy fixed as well, a full assignment induces a DTMC
     augmented = paynt.colored_mdp.ColoredMdp(mdp, parameter_space, coloring, colored_mdp.use_exact, feature_kind="generic")
+    augmented.feature_info = RobustPolicyInfo(family=colored_mdp, state_to_parameter=state_to_parameter)
     return augmented, environment_parameters
 
 
@@ -121,3 +138,20 @@ def robust_colored_mdp(colored_mdp: paynt.colored_mdp.ColoredMdp) -> paynt.color
     augmented, environment_parameters = add_policy_parameters(colored_mdp)
     augmented.forall_parameters = environment_parameters
     return augmented
+
+
+def policy_of_assignment(
+    colored_mdp: paynt.colored_mdp.ColoredMdp, assignment: paynt.parameter_space.parameter_space.ParameterSpace
+) -> list[tuple[dict[str, Any], str]] | None:
+    """The robust policy that an assignment of the colored MDP of robust_colored_mdp fixes, as the action of each state valuation that it reaches in some
+    environment (see policy_to_state_valuation_actions); None for any other colored MDP."""
+    info = colored_mdp.feature_info
+    if not isinstance(info, RobustPolicyInfo):
+        return None
+    model, _choices = colored_mdp.build(paynt.synthesizer.forall.design_of(colored_mdp, assignment, colored_mdp.parameter_space))
+    policy = paynt.mdp_family._utils.empty_policy(info.family)
+    for state in model.underlying_mdp_state_map:
+        if state in info.state_to_parameter:
+            [option] = assignment.parameter_options(info.state_to_parameter[state])
+            policy[state] = info.family.feature_info.state_to_actions[state][option]
+    return paynt.mdp_family._utils.policy_to_state_valuation_actions(info.family, (policy, []))

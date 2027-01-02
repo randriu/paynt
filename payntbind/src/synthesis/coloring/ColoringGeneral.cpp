@@ -124,6 +124,7 @@ ColoringGeneral::ColoringGeneral(
     }
 
     query_stamp.assign(numNodes(),0); state_stamp.assign(numNodes(),0); choice_stamp.assign(numNodes(),0);
+    reason_true_stamp.assign(numNodes(),0); reason_false_stamp.assign(numNodes(),0);
     query_tri.assign(numNodes(),Tri::U); state_tri.assign(numNodes(),Tri::U); choice_tri.assign(numNodes(),Tri::U);
     query_iv.assign(numNodes(),Interval{0,0}); state_iv.assign(numNodes(),Interval{0,0}); choice_iv.assign(numNodes(),Interval{0,0});
 
@@ -513,7 +514,9 @@ BitVector ColoringGeneral::selectCompatibleChoices(Family const& family, BitVect
 
 // relevantParameters
 
-void ColoringGeneral::unionReasonTrue(int32_t node, BitVector& out) const {
+void ColoringGeneral::unionReasonTrue(int32_t node, BitVector& out) {
+    if(reason_true_stamp[node] == reason_epoch) return;
+    reason_true_stamp[node] = reason_epoch;
     NodeOp op = node_op[node];
     int32_t a = (int32_t)node_a[node], b = node_b[node], c = node_c[node];
     switch(op) {
@@ -538,7 +541,9 @@ void ColoringGeneral::unionReasonTrue(int32_t node, BitVector& out) const {
     }
 }
 
-void ColoringGeneral::unionReasonFalse(int32_t node, BitVector& out) const {
+void ColoringGeneral::unionReasonFalse(int32_t node, BitVector& out) {
+    if(reason_false_stamp[node] == reason_epoch) return;
+    reason_false_stamp[node] = reason_epoch;
     NodeOp op = node_op[node];
     int32_t a = (int32_t)node_a[node], b = node_b[node], c = node_c[node];
     switch(op) {
@@ -577,6 +582,7 @@ BitVector ColoringGeneral::relevantParameters(Family const& family, std::vector<
             int32_t root = choice_root[choice];
             Tri t = evalFormula(root);
             if(t == Tri::F) {
+                ++reason_epoch;
                 unionReasonFalse(root,result);
             } else if(t == Tri::U and exact_mode) {
                 // the exact check may have excluded this undecided color, and that has no Kleene reason: the whole support has to stay fixed

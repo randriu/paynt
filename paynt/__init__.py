@@ -15,3 +15,5 @@ def version() -> str:
 from .api import *  # noqa: E402
 
 from . import dt  # noqa: E402
+from .parameter_space.parameter_space import ParameterSpace  # noqa: E402
+from .utils.coloring_builder import ColoringBuilder  # noqa: E402

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import json
 import os
 import re
 import shutil
@@ -169,6 +170,13 @@ def test_paynt_reads_its_pomdp_solve_export_back(run_paynt):
     factory, _task = paynt.parser.sketch.Sketch.load_sketch(str(folder / "sketch.pomdp"), str(folder / "props.pomdp"))
     # the 15 states and an initial one the Cassandra parser adds
     assert factory.pomdp.nr_states == 16
+
+
+def test_the_result_is_exported(run_paynt, tmp_path):
+    run_paynt("tests/dt-maze", "--tree-depth", "1", "--export-synthesis", str(tmp_path / "new" / "tree"))
+    # the .png needs the program dot
+    assert {path.name for path in (tmp_path / "new").iterdir()} - {"tree.png"} == {"tree.dot", "tree.json", "tree.txt"}
+    assert json.loads((tmp_path / "new" / "tree.json").read_text())["success"]
 
 
 def test_version_needs_no_project():

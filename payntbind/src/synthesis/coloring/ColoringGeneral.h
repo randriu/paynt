@@ -242,8 +242,11 @@ protected:
     Tri cachedTri(int32_t node) const;
 
     // Kleene "reason" (see relevantParameters): assumes evalFormula(node) was just called in the same context
-    void unionReasonTrue(int32_t node, BitVector& out) const;
-    void unionReasonFalse(int32_t node, BitVector& out) const;
+    void unionReasonTrue(int32_t node, BitVector& out);
+    void unionReasonFalse(int32_t node, BitVector& out);
+    // the last color whose reason visited a node, for each value: a node shared by several parents is visited once
+    uint64_t reason_epoch = 0;
+    std::vector<uint64_t> reason_true_stamp, reason_false_stamp;
 
     // exact (Z3) mode and areChoicesConsistent
 

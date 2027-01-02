@@ -213,8 +213,8 @@ class PrismParser:
         One or more properties per line, separated by ';'. Empty lines or comments are allowed.
         """
         if properties is None:
-            if properties_path is None or not os.path.isfile(properties_path):
-                raise paynt.utils.error_handling.InvalidInputError(f"the properties file {properties_path} does not exist")
+            paynt.utils.error_handling.require_properties_file(properties_path)
+            assert properties_path is not None
             logger.info(f"loading properties from {properties_path} ...")
             with open(properties_path) as file:
                 properties = file.read()

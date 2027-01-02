@@ -1,0 +1,83 @@
+// You are away for two weeks, and a neighbour waters one plant a day. Afterwards each plant dries by one level with its own probability. At level 0 it is dead.
+// Will all the plants be alive when you come back?
+mdp
+
+const int days=14;
+const int full=4;
+const double dry_cactus=0.3;
+const double dry_ivy=0.5;
+const double dry_rose=0.7;
+const double dry_fern=0.9;
+module plants
+    day : [0..days] init 0;
+    cactus : [0..full] init full;
+    ivy : [0..full] init full;
+    rose : [0..full] init full;
+    fern : [0..full] init full;
+    [water_cactus] day<days & cactus>0&ivy>0&rose>0&fern>0 -> dry_cactus*dry_ivy*dry_rose*dry_fern : (cactus'=full-1)&(ivy'=ivy-1)&(rose'=rose-1)&(fern'=fern-1)&(day'=day+1)
+        + dry_cactus*dry_ivy*dry_rose*(1-dry_fern) : (cactus'=full-1)&(ivy'=ivy-1)&(rose'=rose-1)&(fern'=fern)&(day'=day+1)
+        + dry_cactus*dry_ivy*(1-dry_rose)*dry_fern : (cactus'=full-1)&(ivy'=ivy-1)&(rose'=rose)&(fern'=fern-1)&(day'=day+1)
+        + dry_cactus*dry_ivy*(1-dry_rose)*(1-dry_fern) : (cactus'=full-1)&(ivy'=ivy-1)&(rose'=rose)&(fern'=fern)&(day'=day+1)
+        + dry_cactus*(1-dry_ivy)*dry_rose*dry_fern : (cactus'=full-1)&(ivy'=ivy)&(rose'=rose-1)&(fern'=fern-1)&(day'=day+1)
+        + dry_cactus*(1-dry_ivy)*dry_rose*(1-dry_fern) : (cactus'=full-1)&(ivy'=ivy)&(rose'=rose-1)&(fern'=fern)&(day'=day+1)
+        + dry_cactus*(1-dry_ivy)*(1-dry_rose)*dry_fern : (cactus'=full-1)&(ivy'=ivy)&(rose'=rose)&(fern'=fern-1)&(day'=day+1)
+        + dry_cactus*(1-dry_ivy)*(1-dry_rose)*(1-dry_fern) : (cactus'=full-1)&(ivy'=ivy)&(rose'=rose)&(fern'=fern)&(day'=day+1)
+        + (1-dry_cactus)*dry_ivy*dry_rose*dry_fern : (cactus'=full)&(ivy'=ivy-1)&(rose'=rose-1)&(fern'=fern-1)&(day'=day+1)
+        + (1-dry_cactus)*dry_ivy*dry_rose*(1-dry_fern) : (cactus'=full)&(ivy'=ivy-1)&(rose'=rose-1)&(fern'=fern)&(day'=day+1)
+        + (1-dry_cactus)*dry_ivy*(1-dry_rose)*dry_fern : (cactus'=full)&(ivy'=ivy-1)&(rose'=rose)&(fern'=fern-1)&(day'=day+1)
+        + (1-dry_cactus)*dry_ivy*(1-dry_rose)*(1-dry_fern) : (cactus'=full)&(ivy'=ivy-1)&(rose'=rose)&(fern'=fern)&(day'=day+1)
+        + (1-dry_cactus)*(1-dry_ivy)*dry_rose*dry_fern : (cactus'=full)&(ivy'=ivy)&(rose'=rose-1)&(fern'=fern-1)&(day'=day+1)
+        + (1-dry_cactus)*(1-dry_ivy)*dry_rose*(1-dry_fern) : (cactus'=full)&(ivy'=ivy)&(rose'=rose-1)&(fern'=fern)&(day'=day+1)
+        + (1-dry_cactus)*(1-dry_ivy)*(1-dry_rose)*dry_fern : (cactus'=full)&(ivy'=ivy)&(rose'=rose)&(fern'=fern-1)&(day'=day+1)
+        + (1-dry_cactus)*(1-dry_ivy)*(1-dry_rose)*(1-dry_fern) : (cactus'=full)&(ivy'=ivy)&(rose'=rose)&(fern'=fern)&(day'=day+1);
+    [water_ivy] day<days & cactus>0&ivy>0&rose>0&fern>0 -> dry_cactus*dry_ivy*dry_rose*dry_fern : (cactus'=cactus-1)&(ivy'=full-1)&(rose'=rose-1)&(fern'=fern-1)&(day'=day+1)
+        + dry_cactus*dry_ivy*dry_rose*(1-dry_fern) : (cactus'=cactus-1)&(ivy'=full-1)&(rose'=rose-1)&(fern'=fern)&(day'=day+1)
+        + dry_cactus*dry_ivy*(1-dry_rose)*dry_fern : (cactus'=cactus-1)&(ivy'=full-1)&(rose'=rose)&(fern'=fern-1)&(day'=day+1)
+        + dry_cactus*dry_ivy*(1-dry_rose)*(1-dry_fern) : (cactus'=cactus-1)&(ivy'=full-1)&(rose'=rose)&(fern'=fern)&(day'=day+1)
+        + dry_cactus*(1-dry_ivy)*dry_rose*dry_fern : (cactus'=cactus-1)&(ivy'=full)&(rose'=rose-1)&(fern'=fern-1)&(day'=day+1)
+        + dry_cactus*(1-dry_ivy)*dry_rose*(1-dry_fern) : (cactus'=cactus-1)&(ivy'=full)&(rose'=rose-1)&(fern'=fern)&(day'=day+1)
+        + dry_cactus*(1-dry_ivy)*(1-dry_rose)*dry_fern : (cactus'=cactus-1)&(ivy'=full)&(rose'=rose)&(fern'=fern-1)&(day'=day+1)
+        + dry_cactus*(1-dry_ivy)*(1-dry_rose)*(1-dry_fern) : (cactus'=cactus-1)&(ivy'=full)&(rose'=rose)&(fern'=fern)&(day'=day+1)
+        + (1-dry_cactus)*dry_ivy*dry_rose*dry_fern : (cactus'=cactus)&(ivy'=full-1)&(rose'=rose-1)&(fern'=fern-1)&(day'=day+1)
+        + (1-dry_cactus)*dry_ivy*dry_rose*(1-dry_fern) : (cactus'=cactus)&(ivy'=full-1)&(rose'=rose-1)&(fern'=fern)&(day'=day+1)
+        + (1-dry_cactus)*dry_ivy*(1-dry_rose)*dry_fern : (cactus'=cactus)&(ivy'=full-1)&(rose'=rose)&(fern'=fern-1)&(day'=day+1)
+        + (1-dry_cactus)*dry_ivy*(1-dry_rose)*(1-dry_fern) : (cactus'=cactus)&(ivy'=full-1)&(rose'=rose)&(fern'=fern)&(day'=day+1)
+        + (1-dry_cactus)*(1-dry_ivy)*dry_rose*dry_fern : (cactus'=cactus)&(ivy'=full)&(rose'=rose-1)&(fern'=fern-1)&(day'=day+1)
+        + (1-dry_cactus)*(1-dry_ivy)*dry_rose*(1-dry_fern) : (cactus'=cactus)&(ivy'=full)&(rose'=rose-1)&(fern'=fern)&(day'=day+1)
+        + (1-dry_cactus)*(1-dry_ivy)*(1-dry_rose)*dry_fern : (cactus'=cactus)&(ivy'=full)&(rose'=rose)&(fern'=fern-1)&(day'=day+1)
+        + (1-dry_cactus)*(1-dry_ivy)*(1-dry_rose)*(1-dry_fern) : (cactus'=cactus)&(ivy'=full)&(rose'=rose)&(fern'=fern)&(day'=day+1);
+    [water_rose] day<days & cactus>0&ivy>0&rose>0&fern>0 -> dry_cactus*dry_ivy*dry_rose*dry_fern : (cactus'=cactus-1)&(ivy'=ivy-1)&(rose'=full-1)&(fern'=fern-1)&(day'=day+1)
+        + dry_cactus*dry_ivy*dry_rose*(1-dry_fern) : (cactus'=cactus-1)&(ivy'=ivy-1)&(rose'=full-1)&(fern'=fern)&(day'=day+1)
+        + dry_cactus*dry_ivy*(1-dry_rose)*dry_fern : (cactus'=cactus-1)&(ivy'=ivy-1)&(rose'=full)&(fern'=fern-1)&(day'=day+1)
+        + dry_cactus*dry_ivy*(1-dry_rose)*(1-dry_fern) : (cactus'=cactus-1)&(ivy'=ivy-1)&(rose'=full)&(fern'=fern)&(day'=day+1)
+        + dry_cactus*(1-dry_ivy)*dry_rose*dry_fern : (cactus'=cactus-1)&(ivy'=ivy)&(rose'=full-1)&(fern'=fern-1)&(day'=day+1)
+        + dry_cactus*(1-dry_ivy)*dry_rose*(1-dry_fern) : (cactus'=cactus-1)&(ivy'=ivy)&(rose'=full-1)&(fern'=fern)&(day'=day+1)
+        + dry_cactus*(1-dry_ivy)*(1-dry_rose)*dry_fern : (cactus'=cactus-1)&(ivy'=ivy)&(rose'=full)&(fern'=fern-1)&(day'=day+1)
+        + dry_cactus*(1-dry_ivy)*(1-dry_rose)*(1-dry_fern) : (cactus'=cactus-1)&(ivy'=ivy)&(rose'=full)&(fern'=fern)&(day'=day+1)
+        + (1-dry_cactus)*dry_ivy*dry_rose*dry_fern : (cactus'=cactus)&(ivy'=ivy-1)&(rose'=full-1)&(fern'=fern-1)&(day'=day+1)
+        + (1-dry_cactus)*dry_ivy*dry_rose*(1-dry_fern) : (cactus'=cactus)&(ivy'=ivy-1)&(rose'=full-1)&(fern'=fern)&(day'=day+1)
+        + (1-dry_cactus)*dry_ivy*(1-dry_rose)*dry_fern : (cactus'=cactus)&(ivy'=ivy-1)&(rose'=full)&(fern'=fern-1)&(day'=day+1)
+        + (1-dry_cactus)*dry_ivy*(1-dry_rose)*(1-dry_fern) : (cactus'=cactus)&(ivy'=ivy-1)&(rose'=full)&(fern'=fern)&(day'=day+1)
+        + (1-dry_cactus)*(1-dry_ivy)*dry_rose*dry_fern : (cactus'=cactus)&(ivy'=ivy)&(rose'=full-1)&(fern'=fern-1)&(day'=day+1)
+        + (1-dry_cactus)*(1-dry_ivy)*dry_rose*(1-dry_fern) : (cactus'=cactus)&(ivy'=ivy)&(rose'=full-1)&(fern'=fern)&(day'=day+1)
+        + (1-dry_cactus)*(1-dry_ivy)*(1-dry_rose)*dry_fern : (cactus'=cactus)&(ivy'=ivy)&(rose'=full)&(fern'=fern-1)&(day'=day+1)
+        + (1-dry_cactus)*(1-dry_ivy)*(1-dry_rose)*(1-dry_fern) : (cactus'=cactus)&(ivy'=ivy)&(rose'=full)&(fern'=fern)&(day'=day+1);
+    [water_fern] day<days & cactus>0&ivy>0&rose>0&fern>0 -> dry_cactus*dry_ivy*dry_rose*dry_fern : (cactus'=cactus-1)&(ivy'=ivy-1)&(rose'=rose-1)&(fern'=full-1)&(day'=day+1)
+        + dry_cactus*dry_ivy*dry_rose*(1-dry_fern) : (cactus'=cactus-1)&(ivy'=ivy-1)&(rose'=rose-1)&(fern'=full)&(day'=day+1)
+        + dry_cactus*dry_ivy*(1-dry_rose)*dry_fern : (cactus'=cactus-1)&(ivy'=ivy-1)&(rose'=rose)&(fern'=full-1)&(day'=day+1)
+        + dry_cactus*dry_ivy*(1-dry_rose)*(1-dry_fern) : (cactus'=cactus-1)&(ivy'=ivy-1)&(rose'=rose)&(fern'=full)&(day'=day+1)
+        + dry_cactus*(1-dry_ivy)*dry_rose*dry_fern : (cactus'=cactus-1)&(ivy'=ivy)&(rose'=rose-1)&(fern'=full-1)&(day'=day+1)
+        + dry_cactus*(1-dry_ivy)*dry_rose*(1-dry_fern) : (cactus'=cactus-1)&(ivy'=ivy)&(rose'=rose-1)&(fern'=full)&(day'=day+1)
+        + dry_cactus*(1-dry_ivy)*(1-dry_rose)*dry_fern : (cactus'=cactus-1)&(ivy'=ivy)&(rose'=rose)&(fern'=full-1)&(day'=day+1)
+        + dry_cactus*(1-dry_ivy)*(1-dry_rose)*(1-dry_fern) : (cactus'=cactus-1)&(ivy'=ivy)&(rose'=rose)&(fern'=full)&(day'=day+1)
+        + (1-dry_cactus)*dry_ivy*dry_rose*dry_fern : (cactus'=cactus)&(ivy'=ivy-1)&(rose'=rose-1)&(fern'=full-1)&(day'=day+1)
+        + (1-dry_cactus)*dry_ivy*dry_rose*(1-dry_fern) : (cactus'=cactus)&(ivy'=ivy-1)&(rose'=rose-1)&(fern'=full)&(day'=day+1)
+        + (1-dry_cactus)*dry_ivy*(1-dry_rose)*dry_fern : (cactus'=cactus)&(ivy'=ivy-1)&(rose'=rose)&(fern'=full-1)&(day'=day+1)
+        + (1-dry_cactus)*dry_ivy*(1-dry_rose)*(1-dry_fern) : (cactus'=cactus)&(ivy'=ivy-1)&(rose'=rose)&(fern'=full)&(day'=day+1)
+        + (1-dry_cactus)*(1-dry_ivy)*dry_rose*dry_fern : (cactus'=cactus)&(ivy'=ivy)&(rose'=rose-1)&(fern'=full-1)&(day'=day+1)
+        + (1-dry_cactus)*(1-dry_ivy)*dry_rose*(1-dry_fern) : (cactus'=cactus)&(ivy'=ivy)&(rose'=rose-1)&(fern'=full)&(day'=day+1)
+        + (1-dry_cactus)*(1-dry_ivy)*(1-dry_rose)*dry_fern : (cactus'=cactus)&(ivy'=ivy)&(rose'=rose)&(fern'=full-1)&(day'=day+1)
+        + (1-dry_cactus)*(1-dry_ivy)*(1-dry_rose)*(1-dry_fern) : (cactus'=cactus)&(ivy'=ivy)&(rose'=rose)&(fern'=full)&(day'=day+1);
+    [] !(day<days & cactus>0&ivy>0&rose>0&fern>0) -> true;
+endmodule
+label "all_alive" = day=days & cactus>0&ivy>0&rose>0&fern>0;

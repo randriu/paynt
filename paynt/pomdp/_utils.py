@@ -7,6 +7,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, cast
 
+import json
+
 import stormpy
 import stormpy.pomdp
 import collections
@@ -173,6 +175,50 @@ def get_parameter_space_pomdp(info: PomdpInfo, mdp: Any) -> Any:
 
     pomdp = stormpy.models.SparsePomdp(components)
     return stormpy.pomdp.make_canonic(pomdp)
+
+
+def observation_valuations(pomdp: Any) -> list[dict[str, Any]] | None:
+    """The values of the observables in each observation, None if the POMDP does not have them."""
+    if not pomdp.has_observation_valuations():
+        return None
+    return [json.loads(str(pomdp.observation_valuations.to_json(observation))) for observation in range(pomdp.nr_observations)]
+
+
+def fsc_of_assignment(colored_mdp: paynt.colored_mdp.ColoredMdp, assignment: paynt.parameter_space.parameter_space.ParameterSpace | None) -> FscFactored | None:
+    """The FSC that a full assignment of the parameters of an unfolded POMDP stands for, with the cells that it uses.
+
+    None for another colored MDP, without an assignment, and for a posterior-aware unfolding, whose memory update FscFactored cannot hold.
+    """
+    if colored_mdp.feature_kind != "pomdp" or colored_mdp.feature_info.posterior_aware or assignment is None:
+        return None
+    info = cast(PomdpInfo, colored_mdp.feature_info)
+    fsc = assignment_to_fsc(info, assignment)
+    fsc.observation_valuations = observation_valuations(info.pomdp)
+    fsc.used_cells = cells_used(info, fsc)
+    return fsc
+
+
+def cells_used(info: PomdpInfo, fsc: FscFactored) -> set[tuple[int, int]]:
+    """The (node, observation) pairs in which a deterministic FSC takes a decision when it runs: those it reaches, except in the states that nothing leaves."""
+    assert fsc.is_deterministic and fsc.action_labels is not None
+    pomdp, state_to_observation = info.pomdp, list(info.pomdp.observations)
+    cells = set()
+    start = (pomdp.initial_states[0], 0)
+    reached, queue = {start}, [start]
+    while queue:
+        state, node = queue.pop()
+        observation = state_to_observation[state]
+        offset = info.action_labels_at_observation[observation].index(fsc.action_labels[fsc.action_function[node][observation]])
+        successors = [entry.column for entry in pomdp.transition_matrix.get_row(pomdp.get_choice_index(state, offset))]
+        if successors == [state] and pomdp.get_nr_available_actions(state) == 1:
+            continue
+        cells.add((node, observation))
+        for successor in successors:
+            pair = (successor, fsc.update_function[node][observation])
+            if pair not in reached:
+                reached.add(pair)
+                queue.append(pair)
+    return cells
 
 
 def assignment_to_fsc(info: PomdpInfo, assignment: paynt.parameter_space.parameter_space.ParameterSpace) -> FscFactored:

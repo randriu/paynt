@@ -1,0 +1,24 @@
+// A light flashes red or green for one step. When it is off again, the agent has to name the color. It sees the light, but not the color once the light is off.
+pomdp
+
+observables
+    step, light
+endobservables
+
+module game
+    // 0: start, 1: the light is on, 2: the agent answers, 3: done
+    step : [0..3] init 0;
+    // 0: off, 1: red, 2: green
+    light : [0..2] init 0;
+    color : [1..2] init 1;
+    right : bool init false;
+
+    [start] step=0 -> 0.5 : (step'=1) & (light'=1) & (color'=1)
+                    + 0.5 : (step'=1) & (light'=2) & (color'=2);
+    [look]  step=1 -> (step'=2) & (light'=0);
+    [red]   step=2 -> (step'=3) & (right'=(color=1));
+    [green] step=2 -> (step'=3) & (right'=(color=2));
+    [done]  step=3 -> true;
+endmodule
+
+label "right" = right;

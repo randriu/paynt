@@ -1,0 +1,51 @@
+name: Website
+# Builds the website from the notebooks in examples/ and publishes it on GitHub Pages, see docs/README.md.
+# The owner of the repository has to choose "GitHub Actions" as the source in Settings -> Pages once.
+
+on:
+  # CI (latest) pushes the image with the newest PAYNT, which runs the notebooks. If it fails, the image stays as it was, and so does the website.
+  workflow_run:
+    workflows: ["CI (latest)"]
+    types: [completed]
+    branches: [master]
+  # needed to trigger the workflow manually
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # not for forks, nor for pull requests from a branch called master
+    if: github.repository_owner == 'randriu' && github.event.workflow_run.event != 'pull_request'
+    runs-on: ubuntu-latest
+    container: randriu/paynt:ci
+    steps:
+      - name: Build the website
+        # the image has the sources that it was built from
+        run: |
+          cd /opt/paynt
+          pip install -r docs/requirements.txt
+          sphinx-build -c docs -j 4 examples "$GITHUB_WORKSPACE/site"
+      - name: Upload the website
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish the website
+        id: deployment
+        uses: actions/deploy-pages@v5

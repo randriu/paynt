@@ -13,9 +13,9 @@ import stormpy
 import paynt.colored_mdp
 import paynt.parameter_space.parameter_space
 import paynt.model.model
+import paynt.model.valuations
 import paynt.specification.property
 
-import json
 
 import logging
 
@@ -115,8 +115,9 @@ def policy_to_state_valuation_actions(
     """
     info = cast(MdpFamilyInfo, colored_mdp.feature_info)
     policy_actions, _ = policy
-    sv = colored_mdp.underlying_mdp.state_valuations
+    mdp = colored_mdp.underlying_mdp
     state_valuation_to_action = []
+    variables = paynt.model.valuations.program_variables(mdp) if mdp.has_state_valuations() else None
     for state, action in enumerate(policy_actions):
         if action is None:
             continue
@@ -127,15 +128,12 @@ def policy_to_state_valuation_actions(
         if action_label == "empty_label":
             continue
 
-        # get state valuation
-        valuation_jani = json.loads(str(sv.to_json(state)))
-        valuation = {}
-        for variable, value in valuation_jani.items():
-            if "_loc_prism2jani_" in variable:
-                continue
-            valuation[variable] = value
-
+        # get state valuation; an MDP whose memory was unfolded has none
+        valuation = {"state": state} if variables is None else paynt.model.valuations.state_valuation(mdp, state, variables)
         state_valuation_to_action.append((valuation, action_label))
+
+    if len(state_valuation_to_action) < 2:
+        return state_valuation_to_action
 
     # omit variables that are assigned to the same value
     default_valuation, _ = state_valuation_to_action[0]
@@ -148,26 +146,6 @@ def policy_to_state_valuation_actions(
         ({variable: value for variable, value in valuation.items() if variable not in irrelevant_variables}, action)
         for valuation, action in state_valuation_to_action
     ]
-
-
-def policy_to_json(state_valuation_to_action: list[tuple[dict[str, Any], str]], dt_control: bool = False) -> list[Any]:
-    """
-    :param state_valuation_to_action: a list of tuples (valuation,action) where valuation is a dictionary of variable
-    :param dt_control: if True, outputs JSON in the format expected by the DT control tool,
-            otherwise simpler format is used
-    """
-    json_whole: list[Any] = []
-    for _index, valuation_action in enumerate(state_valuation_to_action):
-        if dt_control:
-            json_unit: dict[str, Any] = {}
-            valuation, action = valuation_action
-            json_unit["c"] = [{"origin": {"action-label": action}}]
-            json_unit["s"] = valuation
-            json_whole.append(json_unit)
-        else:
-            json_whole.append(valuation_action)
-
-    return json_whole
 
 
 def fix_and_apply_policy_to_parameter_space(
