@@ -46,9 +46,10 @@ parameter.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
+import functools
 import json
 
 import z3
@@ -195,12 +196,27 @@ class Template:
         self.node = node
 
 
+def _once(walk: Callable[[_Walker, Any], int]) -> Callable[[_Walker, Any], int]:
+    """Walk an expression that a formula uses in several places only once."""
+
+    @functools.wraps(walk)
+    def walk_once(self: _Walker, e: Any) -> int:
+        # terms and formulas apart: what was walked as a formula is still refused as a term
+        key = (walk.__name__, e.get_id())
+        if key not in self._nodes:
+            self._nodes[key] = walk(self, e)
+        return self._nodes[key]
+
+    return walk_once
+
+
 class _Walker:
     """Translates one z3py formula into ColoringBuilder's shared node table."""
 
     def __init__(self, builder: ColoringBuilder) -> None:
         self.builder = builder
         self.table = builder._table
+        self._nodes: dict[tuple[str, int], int] = {}
 
     def _leaf(self, e: Any) -> int | None:
         name = str(e)
@@ -230,6 +246,7 @@ class _Walker:
                 return leaf, rhs.as_long()
         return None
 
+    @_once
     def walk_term(self, e: Any) -> int:
         if z3.is_int_value(e):
             return self.table.const(e.as_long())
@@ -254,6 +271,7 @@ class _Walker:
                 return self.table.ite_term(self.walk_formula(cond), self.walk_term(then), self.walk_term(els))
         raise ValueError(f"unsupported term in a general coloring template: {e}")
 
+    @_once
     def walk_formula(self, e: Any) -> int:
         if z3.is_true(e):
             return self.table.true()
@@ -272,8 +290,11 @@ class _Walker:
         if kind == z3.Z3_OP_NOT:
             return self.table.not_(self.walk_formula(children[0]))
         if kind == z3.Z3_OP_AND:
-            return self._fold(children, self.table.and_, self.walk_formula)
+            # And([]) is true, Or([]) is false
+            return self._fold(children, self.table.and_, self.walk_formula) if children else self.table.true()
         if kind == z3.Z3_OP_OR:
+            if not children:
+                return self.table.false()
             in_set = self._recognise_in_set(children)
             if in_set is not None:
                 return in_set

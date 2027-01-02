@@ -1,0 +1,91 @@
+// Diagnosis and treatment of ischemic heart disease, as in ../heart-disease, but the doctor is not told when the patient is cured and has to decide when to send
+// the patient home.
+//
+// Based on the model in the artifact of M. Azeem, D. Chakraborty, S. Kanav, J. Kretinsky: Explainable Representation of Finite-Memory Policies for POMDPs using
+// Decision Trees (arXiv:2411.13365, https://doi.org/10.5281/zenodo.17313689, CC BY 4.0), which simplifies the one of M. Hauskrecht and H. Fraser: Planning
+// treatment of ischemic heart disease with partially observable Markov decision processes (2000).
+// Changes: the cure and the chest pain, which ends with the cure, are hidden; the patient can always be sent home (the action Done there), which costs 1000 for a
+// sick one; the first action already meets the patient (there, INIT draws the patient first); the angiogram, CABG and waiting, which are not worth their price, are
+// left out, and with them the complications and the harmless chest pain, which then play no role.
+pomdp
+
+observables
+    ekg, stress
+endobservables
+
+// what it costs to send a sick patient home
+const int sent_home_sick = 1000;
+
+formula sick = cad | ischemia;
+formula both = cad & ischemia;
+formula treated = arrived & !home;
+
+// how likely a test is positive, or inconclusive
+formula ekg_positive = both ? 0.9 : (ischemia ? 0.8 : (cad ? 0.2 : 0.1));
+formula stress_positive = both ? 0.96 : (ischemia ? 0.7 : (cad ? 0.95 : 0.05));
+formula stress_inconclusive = both ? 0.02 : (ischemia ? 0.2 : (cad ? 0.03 : 0.05));
+
+module patient
+    arrived : bool init false;
+    home : bool init false;
+    // coronary artery disease and myocardial ischemia
+    cad : bool init false;
+    ischemia : bool init false;
+    // 0: not done, 1: negative, 2: positive, 3: inconclusive
+    ekg : [0..2] init 0;
+    stress : [0..3] init 0;
+
+    [ekgTest] treated -> ekg_positive : (ekg'=2) + 1-ekg_positive : (ekg'=1);
+    [stressTest] treated -> stress_positive : (stress'=2) + stress_inconclusive : (stress'=3) + 1-stress_positive-stress_inconclusive : (stress'=1);
+
+    // medicine treats the ischemia; the PCTA treats the CAD, or the ischemia of a patient without CAD
+    [medicine] treated & ischemia -> 0.7 : (ischemia'=false) + 0.3 : true;
+    [medicine] treated & !ischemia -> true;
+    [pcta] treated & sick -> 0.7 : (cad'=false) & (ischemia'=both) + 0.3 : true;
+    [pcta] treated & !sick -> true;
+
+    // The first action meets the patient (one line for each kind): 40 % have no disease, 20 % ischemia, 20 % CAD, 20 % both.
+    [ekgTest] !arrived ->
+        0.4*0.1 : (arrived'=true) & (ekg'=2) + 0.4*0.9 : (arrived'=true) & (ekg'=1) +
+        0.2*0.8 : (arrived'=true) & (ischemia'=true) & (ekg'=2) + 0.2*0.2 : (arrived'=true) & (ischemia'=true) & (ekg'=1) +
+        0.2*0.2 : (arrived'=true) & (cad'=true) & (ekg'=2) + 0.2*0.8 : (arrived'=true) & (cad'=true) & (ekg'=1) +
+        0.2*0.9 : (arrived'=true) & (cad'=true) & (ischemia'=true) & (ekg'=2) + 0.2*0.1 : (arrived'=true) & (cad'=true) & (ischemia'=true) & (ekg'=1);
+    [stressTest] !arrived ->
+        0.4*0.05 : (arrived'=true) & (stress'=2) + 0.4*0.05 : (arrived'=true) & (stress'=3) + 0.4*0.9 : (arrived'=true) & (stress'=1) +
+        0.2*0.7 : (arrived'=true) & (ischemia'=true) & (stress'=2) + 0.2*0.2 : (arrived'=true) & (ischemia'=true) & (stress'=3) + 0.2*0.1 : (arrived'=true) & (ischemia'=true) & (stress'=1) +
+        0.2*0.95 : (arrived'=true) & (cad'=true) & (stress'=2) + 0.2*0.03 : (arrived'=true) & (cad'=true) & (stress'=3) + 0.2*0.02 : (arrived'=true) & (cad'=true) & (stress'=1) +
+        0.2*0.96 : (arrived'=true) & (cad'=true) & (ischemia'=true) & (stress'=2) + 0.2*0.02 : (arrived'=true) & (cad'=true) & (ischemia'=true) & (stress'=3) + 0.2*0.02 : (arrived'=true) & (cad'=true) & (ischemia'=true) & (stress'=1);
+    [medicine] !arrived ->
+        0.4 : (arrived'=true) +
+        0.2*0.7 : (arrived'=true) + 0.2*0.3 : (arrived'=true) & (ischemia'=true) +
+        0.2 : (arrived'=true) & (cad'=true) +
+        0.2*0.7 : (arrived'=true) & (cad'=true) + 0.2*0.3 : (arrived'=true) & (cad'=true) & (ischemia'=true);
+    [pcta] !arrived ->
+        0.4 : (arrived'=true) +
+        0.2*0.7 : (arrived'=true) + 0.2*0.3 : (arrived'=true) & (ischemia'=true) +
+        0.2*0.7 : (arrived'=true) + 0.2*0.3 : (arrived'=true) & (cad'=true) +
+        0.2*0.7 : (arrived'=true) & (ischemia'=true) + 0.2*0.3 : (arrived'=true) & (cad'=true) & (ischemia'=true);
+
+    // the doctor can send the patient home at any time, sick or not
+    [sendHome] !home -> (home'=true) & (arrived'=true) & (cad'=false) & (ischemia'=false) & (ekg'=0) & (stress'=0);
+
+    // nothing happens at home, so every action does the same
+    [ekgTest] home -> true;
+    [stressTest] home -> true;
+    [medicine] home -> true;
+    [pcta] home -> true;
+    [sendHome] home -> true;
+endmodule
+
+label "patient_released" = home;
+
+// medicine without any test, and a PCTA without a stress test, are heavily penalized
+rewards "treatment_cost"
+    [ekgTest] !home : 10;
+    [stressTest] !home : 50;
+    [medicine] !home : ekg=0 & stress=0 ? 1000 : 40;
+    [pcta] !home : stress=0 ? 1500 : 100;
+    [sendHome] treated & sick : sent_home_sick;
+    // 60 % of the patients are sick
+    [sendHome] !arrived : 0.6 * sent_home_sick;
+endrewards

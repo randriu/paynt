@@ -1,1 +1,1 @@
-R{"cost"}min=? [F "cured"]
+R{"treatment_cost"}min=? [F "patient_cured"]

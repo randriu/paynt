@@ -101,6 +101,25 @@ class TestGenericFormulaShapes:
             assert selection[0] == (pv <= 1)
             assert selection[1] == (pv > 1)
 
+    def test_empty_connectives(self):
+        parameter_space = make_parameter_space([[0, 1]])
+        builder = paynt.utils.coloring_builder.ColoringBuilder([0, 2], parameter_space.num_parameters)
+        builder.color(0, z3.And([]))
+        builder.color(1, z3.Or([]))
+        assert list(builder.build().selectCompatibleChoices(parameter_space.native)) == [0]
+
+    def test_a_formula_used_in_several_places_is_walked_once(self, monkeypatch):
+        table = paynt.utils.coloring_builder._NodeTable
+        or_, calls = table.or_, []
+        monkeypatch.setattr(table, "or_", lambda self, a, b: calls.append((a, b)) or or_(self, a, b))
+        builder = paynt.utils.coloring_builder.ColoringBuilder([0, 1], 2)
+        p, q = builder.parameters
+        formula = p == 0
+        for _ in range(10):
+            formula = z3.Or(z3.And(formula, q == 1), z3.And(formula, p == 1))
+        builder.template(formula)
+        assert len(calls) == 10
+
 
 class TestTermAndComparisonShapes:
     """Every term and comparison the walker accepts, against Python's own arithmetic on every full assignment.
@@ -179,6 +198,12 @@ class TestFormulaErrors:
         p, q = builder.parameters
         with pytest.raises(ValueError, match="unsupported formula in a general coloring template"):
             builder.template(z3.Xor(p == 0, q == 0))
+
+    def test_a_formula_is_not_a_term_even_if_it_was_walked_before(self):
+        builder = self.builder()
+        p, q = builder.parameters
+        with pytest.raises(ValueError, match="unsupported term"):
+            builder.template(z3.And(p == 0, q == 0, (p == 0) == (q == 0)))
 
     def test_in_bits_needs_a_bare_parameter(self):
         builder = self.builder()

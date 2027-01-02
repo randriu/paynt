@@ -175,6 +175,21 @@ class TestSmallColorings:
         parameter_space, coloring = two_parameter_coloring()
         assert sorted(coloring.relevantParameters(parameter_space.native, [0])) == []
 
+    def test_shared_parts_of_a_color_are_visited_once(self):
+        # one visit per occurrence would be 2^60 visits
+        parameter_space = paynt.parameter_space.parameter_space.ParameterSpace()
+        for name in ("p", "q"):
+            parameter_space.add_parameter(name, [0, 1])
+        builder = paynt.utils.coloring_builder.ColoringBuilder([0, 2], 2)
+        p, q = builder.parameters
+        formula = p == 0
+        for _ in range(60):
+            formula = z3.Or(z3.And(formula, q == 0), z3.And(formula, q == 1))
+        builder.color(0, formula)
+        family = parameter_space.copy()
+        family.parameter_set_options(0, [1])
+        assert sorted(builder.build().relevantParameters(family.native, [0])) == [0]
+
     def test_irrelevant_states_are_skipped(self):
         relevant = stormpy.datastructures.BitVector(2, True)
         relevant.set(1, False)

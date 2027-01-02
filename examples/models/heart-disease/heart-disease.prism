@@ -3,7 +3,7 @@
 // A shorter version of the model in the artifact of M. Azeem, D. Chakraborty, S. Kanav, J. Kretinsky: Explainable Representation of Finite-Memory Policies for
 // POMDPs using Decision Trees (arXiv:2411.13365, https://doi.org/10.5281/zenodo.17313689, CC BY 4.0), which follows M. Hauskrecht and H. Fraser: Planning
 // treatment of ischemic heart disease with partially observable Markov decision processes (2000).
-// Changes: the treatment ends when the patient is cured, and what then plays no role is left out (harmless chest pain, the action Done).
+// Changes: the treatment ends when the patient is cured, and what then plays no role is left out (harmless chest pain, the actions INIT and Done).
 pomdp
 
 observables
@@ -62,11 +62,11 @@ module patient
     [wait] arrived & !sick -> true;
 endmodule
 
-label "cured" = arrived & !sick;
+label "patient_cured" = arrived & !sick;
 
 // medicine without any test, and an invasive treatment without a stress test or an angiogram, are heavily penalized
 formula treated = arrived & sick;
-rewards "cost"
+rewards "treatment_cost"
     [ekgTest] treated : 10;
     [stressTest] treated : 50;
     [angiogramTest] treated : 100;
